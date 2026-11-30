@@ -62,6 +62,23 @@ test('review preserves the actual model input and prompt and restricts read/writ
   assert.equal(changed.body.reviews[0].rating.notes,rating.notes);
   assert.notEqual(changed.body.revision,list.body.revision);
   const reopened=createReviewStore(runtime.directories.photos);assert.equal(reopened.get(id).rating.notes,'Jaw changed.');assert.equal(reopened.get(id).prompt,calls[0].prompt);
+  await request(app).put(`/api/reviews/${id}/verdict`).send({verdict:'approved'}).expect(401);
+  await request(app).put(`/api/reviews/${id}/verdict`).set('Authorization','Bearer test-access').send({verdict:'maybe'}).expect(400);
+  const approve=await request(app).put(`/api/reviews/${id}/verdict`).set('Authorization','Bearer test-access').send({verdict:'approved'}).expect(200);
+  assert.equal(approve.body.verdict,'approved');
+  assert.equal(approve.body.rating.notes,'Jaw changed.');
+  await request(app).put(`/api/reviews/${id}/verdict`).set('Authorization','Bearer test-access').send({verdict:'rejected'}).expect(200);
+  assert.equal(reopened.get(id).verdict,'rejected');
+  await request(app).put(`/api/reviews/${id}/rating`).set('Authorization','Bearer test-access').send({...rating,notes:'Detailed note after quick verdict.'}).expect(200);
+  assert.equal(reopened.get(id).verdict,'rejected','detailed ratings preserve the quick verdict');
+  await request(app).put(`/api/reviews/${id}/verdict`).set('Authorization','Bearer test-access').send({verdict:''}).expect(200);
+  assert.equal(reopened.get(id).verdict,'');
+  assert.equal(reopened.get(id).rating.notes,'Detailed note after quick verdict.');
+  await request(app).put('/api/reviews/1795263512146-000000/verdict').set('Authorization','Bearer test-access').send({verdict:'approved'}).expect(404);
+  await request(app).get(`/api/reviews/${id}/assets/composition?thumbnail=1`).expect(401);
+  const thumb=await request(app).get(`/api/reviews/${id}/assets/composition?thumbnail=1`).set('Authorization','Bearer test-access').expect(200).expect('Content-Type',/image\/jpeg/);
+  const thumbSize=await sharp(thumb.body).metadata();
+  assert.equal(thumbSize.width,360);assert.equal(thumbSize.height,540);
   assert.equal(reopened.asset('../outside','input'),null);
   await request(app).post(`/api/compositions/${id}`).set('Authorization',`Bearer ${renderToken}`)
     .send({failure:"No face-safe space for artwork."}).expect(200);
@@ -74,4 +91,6 @@ test('historical reviews explicitly retain unknown input/prompt provenance',asyn
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'lunar-legacy-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));const photos=path.join(root,'photos');await fs.mkdir(photos);
   const id='1795263512146-7660cc';await fs.writeFile(path.join(photos,`${id}.jpg`),'result');await fs.writeFile(path.join(photos,`${id}-source.jpg`),'source');
   const store=createReviewStore(photos),record=store.list()[0];assert.equal(record.legacy,true);assert.equal(record.prompt,null);assert.equal(store.asset(id,'input'),path.join(photos,`${id}-source.jpg`));
+  store.verdict(id,'approved');
+  assert.equal(createReviewStore(photos).get(id).verdict,'approved','quick review also persists for historical captures');
 });

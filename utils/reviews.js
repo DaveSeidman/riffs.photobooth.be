@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import sharp from 'sharp';
 import { photoShareUrl } from './photoShareUrl.js';
 export const validPhotoId=id=>/^\d{13}-[a-f0-9]{6}$/.test(id);
 export function createReviewStore(photos) {
@@ -35,6 +36,11 @@ export function createReviewStore(photos) {
       if(!rating || typeof rating!=='object') throw Object.assign(new Error('Invalid review rating.'),{status:400});
       if(!['','clearly-me','mostly-me','not-me'].includes(rating.likeness??'') || !['','correct','minor-issues','wrong'].includes(rating.bottle??'') || !Number.isInteger(rating.quality) || rating.quality<0 || rating.quality>5 || typeof rating.notes!=='string' || rating.notes.length>4000 || !Array.isArray(rating.issues) || rating.issues.some(x=>!['face-shape','eyes','nose','lips','age','skin','hair','missing-person'].includes(x))) throw Object.assign(new Error('Invalid review rating.'),{status:400});
       return write({...record,rating:{likeness:rating.likeness||'',bottle:rating.bottle||'',quality:rating.quality,notes:rating.notes,issues:[...new Set(rating.issues)],updatedAt:new Date().toISOString()}});
+    },
+    verdict(id,value) {
+      if (!['','approved','rejected'].includes(value)) throw Object.assign(new Error('Choose approved or rejected.'),{status:400});
+      const record=get(id);if(!record)return null;
+      return write({...record,verdict:value,verdictUpdatedAt:new Date().toISOString()});
     },
     asset(id,kind) {
       const record=get(id);if(!record)return null;
@@ -72,10 +78,20 @@ export function mountReviews(app,store,token,publicOrigin) {
     const {id} = record;
     res.json({id, compositionVersion:record.compositionVersion, shareUrl:photoShareUrl(req, `/takeaway/${id}`, publicOrigin)});
   });
-  app.get('/api/reviews/:id/assets/:kind',(req,res)=>{
+  app.get('/api/reviews/:id/assets/:kind',async(req,res,next)=>{
     const asset=store.asset(req.params.id,req.params.kind);
     if(!asset || !fs.existsSync(asset))return res.status(404).json({message:'Image unavailable.'});
+    if(req.query.thumbnail==='1') {
+      try {
+        const thumbnail=await sharp(asset).rotate().resize({width:360,height:540,fit:'inside',withoutEnlargement:true}).jpeg({quality:76}).toBuffer();
+        return res.type('jpeg').send(thumbnail);
+      } catch(error) {return next(error);}
+    }
     res.sendFile(path.resolve(asset));
+  });
+  app.put('/api/reviews/:id/verdict',(req,res,next)=>{
+    try {const record=store.verdict(req.params.id,req.body?.verdict);if(!record)return res.status(404).json({message:'Generation not found.'});res.json(record);}
+    catch(error){next(error);}
   });
   app.put('/api/reviews/:id/rating',(req,res,next)=>{
     try {const record=store.rate(req.params.id,req.body);if(!record)return res.status(404).json({message:'Generation not found.'});res.json(record);}
