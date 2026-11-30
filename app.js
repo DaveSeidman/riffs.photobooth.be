@@ -1,13 +1,14 @@
 import { createReviewStore, mountReviews } from "./utils/reviews.js";
 import { falInput } from "./utils/falUtils.js";
 import { photoShareUrl } from "./utils/photoShareUrl.js";
-import { dramaticPoseSpec, createPostcardAsset, loadBottleReference } from "./utils/lunarExperience.js";
+import { dramaticPoseSpec, createPostcardAsset } from "./utils/lunarExperience.js";
 import { createAnalyticsStore } from "./utils/analytics.js";
 import sharp from "sharp";
 import { createGenerationFallback } from "./utils/generationFallback.js";
 import { createStripPipeline } from "./utils/stripPipeline.js";
 import { logEvent } from "./utils/logger.js";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import express from "express";
@@ -29,14 +30,6 @@ export function createApp(overrides = {}) {
     thinkingLevel: runtimeConfig.falThinkingLevel,
     timeoutMs: Math.max(runtimeConfig.falTimeoutMs, runtimeConfig.campaignTimeoutMs || 120000, (runtimeConfig.fallback?.normalDurationMs || 17000) * 2 + 5000),
   });
-  let bottleReferencePromise, bottleBufferPromise;
-  const bottleBuffer=()=>bottleBufferPromise ||= loadBottleReference();
-  const bottleReference = () => {
-    if (!bottleReferencePromise) bottleReferencePromise = bottleBuffer()
-      .then(buffer => editor.upload(buffer, 'lunar-bottles.jpg'))
-      .catch(error => { bottleReferencePromise = null; throw error; });
-    return bottleReferencePromise;
-  };
   const app = express();
 
   ensureDirectories([runtimeConfig.directories.uploads, runtimeConfig.directories.photos]);
@@ -75,7 +68,7 @@ export function createApp(overrides = {}) {
     },
   }));
   app.use(express.json());
-  mountReviews(app,reviews,runtimeConfig.reviewToken);
+  mountReviews(app,reviews,runtimeConfig.reviewToken,runtimeConfig.publicPhotoOrigin);
   app.use("/uploads", express.static(runtimeConfig.directories.uploads));
   app.use("/photos", express.static(runtimeConfig.directories.photos));
 
@@ -129,6 +122,19 @@ export function createApp(overrides = {}) {
     if (!/^\d{13}-[a-f0-9]{6}$/.test(request.params.photoId)) return response.status(400).json({ message: "Invalid photo ID." });
     next();
   };
+  const takeawayDirectory = fileURLToPath(new URL("./takeaway/", import.meta.url));
+  const takeawayPage = fs.readFileSync(new URL("./utils/takeaway.html", import.meta.url),"utf8");
+  app.use("/takeaway-assets", express.static(takeawayDirectory));
+  app.get("/takeaway/:photoId", validPhotoId, (req,res) => {
+    const id = req.params.photoId;
+    if (reviews.get(id)?.compositionPending || reviews.get(id)?.status === "composition_failed") return res.status(503).type("text").send("Your portrait is finishing. Please refresh in a moment.");
+    const postcard = `${id}-postcard.jpg`;
+    const filename = fs.existsSync(path.join(runtimeConfig.directories.photos,postcard)) ? postcard : `${id}.jpg`;
+    if (!fs.existsSync(path.join(runtimeConfig.directories.photos,filename)))
+      return res.status(404).type("text").send("This portrait is unavailable. Scan the QR code on the booth again.");
+    res.type("html").send(takeawayPage.replaceAll("__ASSET__", `/photos/${filename}`)
+      .replace("__FILENAME__", `Riiffs-Lunar-${id}.jpg`));
+  });
   app.get("/photos/:photoId/strip", validPhotoId, async (request, response) => {
     await strips.refreshPrintStatuses();
     const job = strips.get(request.params.photoId);
@@ -142,6 +148,39 @@ export function createApp(overrides = {}) {
   const progress = new Map();
   app.get("/api/generation-progress/:id", (req, res) => {
     res.set("Cache-Control", "no-store").json({ stage: progress.get(req.params.id) ?? null });
+  });
+
+  const compositionTokens = new Map();
+  app.post("/api/compositions/:photoId", (req,res,next) => {
+    const ticket = compositionTokens.get(req.params.photoId);
+    if (!ticket || ticket.expires < Date.now() || req.get("authorization") !== `Bearer ${ticket.token}`)
+      return res.status(401).json({message:"Composition access expired. Please generate again."});
+    next();
+  }, upload.single("photo"), async (req,res,next) => {
+    try {
+      if (!req.file && typeof req.body.failure === "string") {
+        reviews.finish(req.params.photoId,"composition_failed",{compositionPending:false,compositionError:req.body.failure.slice(0,500)});
+        return res.json({success:true});
+      }
+      if (!req.file) return res.status(400).json({message:"Rendered image is required."});
+      const metadata = await sharp(req.file.path).metadata();
+      if (metadata.width !== 1200 || metadata.height !== 1800)
+        return res.status(400).json({message:"Rendered image must be 1200 × 1800."});
+      const target = path.join(runtimeConfig.directories.photos,`${req.params.photoId}-postcard.jpg`);
+      const temporary = target + `.${crypto.randomUUID()}.rendering`;
+      await sharp(req.file.path).withMetadata({density:300}).jpeg({quality:96,chromaSubsampling:"4:4:4"}).toFile(temporary);
+      await fs.promises.rename(temporary,target);
+      let compositionLayout;
+      if (req.body.layout) {
+        const candidate=JSON.parse(req.body.layout);
+        const rect = r => r && ["x","y","width","height"].every(k=>Number.isFinite(r[k])&&r[k]>=0&&r[k]<=1);
+        if (rect(candidate.title) && rect(candidate.bottle) && Array.isArray(candidate.faces) && candidate.faces.length<=12 && candidate.faces.every(rect))
+          compositionLayout=candidate;
+      }
+      reviews.finish(req.params.photoId,"completed",{compositionPending:false,compositionVersion:3,bottleRenderer:"threejs",compositionLayout});
+      res.json({success:true});
+    } catch (error) { next(error); }
+    finally { if (req.file) await fs.promises.unlink(req.file.path).catch(()=>{}); }
   });
 
   app.post("/submit", upload.single("photo"), async (request, response, next) => {
@@ -186,21 +225,19 @@ export function createApp(overrides = {}) {
       setStage("preparing");
       const inputWidth = isCampaign ? Math.max(1024, runtimeConfig.falInputWidth || 512) : runtimeConfig.falInputWidth || 512;
       const thinkingLevel = isCampaign ? runtimeConfig.campaignThinkingLevel ?? "minimal" : runtimeConfig.falThinkingLevel;
-      const modelBuffer = await resizeForModel(request.file.path, inputWidth);
+      const originalBuffer = await fs.promises.readFile(request.file.path);
+      const modelBuffer = await resizeForModel(originalBuffer, inputWidth);
       logEvent("generation.source-prepared", { requestId: request.requestId, photoId, bytes: modelBuffer.length, inputWidth });
       const inferenceStarted = performance.now();
       const deadlineMs = generation.policy().fallbackAfterMs;
-      const originalBuffer = fs.readFileSync(request.file.path);
       const failureSimulation = ["offline", "error", "timeout"].includes(request.body.failureSimulation) ? request.body.failureSimulation : "none";
       if (failureSimulation !== "none") logEvent("generation.simulation", { photoId, failureSimulation }, "warn");
       const aiAvailable = Boolean(runtimeConfig.falKey || overrides.editor);
       const prepareStrip = !isCampaign && mode === "lunar" && runtimeConfig.print?.prepareStrips;
-      // Share one original upload; both edits subscribe as soon as it is ready.
-      const sourceUrlPromise = failureSimulation === "none" && aiAvailable && editor.upload && editor.edit
-        ? Promise.resolve().then(async () => {
-          const source = await editor.upload(modelBuffer, request.file.filename);
-          return isCampaign ? [source, await bottleReference()] : source;
-        })
+      const canUpload = failureSimulation === "none" && aiAvailable && editor.upload && editor.edit;
+      // A strip reuses the primary upload for its second edit.
+      const sourceUrlPromise = prepareStrip && canUpload
+        ? Promise.resolve().then(() => editor.upload(modelBuffer, request.file.filename))
         : null;
       const primaryReady = (async () => {
         const runner = isCampaign ? { run: async ({ aiTask }) => ({
@@ -213,10 +250,11 @@ export function createApp(overrides = {}) {
             const aspectRatio = isCampaign ? style.aspectRatio : undefined;
             const {image_urls,...parameters}=falInput({model:runtimeConfig.falModel,resolution:runtimeConfig.falResolution,thinkingLevel,imageUrl:[],prompt,aspectRatio});
             const editContext = { signal, onQueueUpdate, thinkingLevel, aspectRatio };
-            reviews.start({id:photoId,prompt,model:runtimeConfig.falModel,parameters,styleId:style.id,styleLabel:style.label,portraitContext:portraitContext||null},modelBuffer,isCampaign?await bottleBuffer():null);
+            reviews.start({id:photoId,prompt,model:runtimeConfig.falModel,parameters,styleId:style.id,styleLabel:style.label,portraitContext:portraitContext||null},modelBuffer,null);
             let output;
-            if (sourceUrlPromise) {
-              const sourceUrl = await sourceUrlPromise;
+            if (canUpload) {
+              const uploadSource = sourceUrlPromise ?? editor.upload(modelBuffer, request.file.filename);
+              const sourceUrl = isCampaign ? [await uploadSource] : await uploadSource;
               signal.throwIfAborted();
               output = { styledUrl: await editor.edit(sourceUrl, prompt, { ...editContext, photoId, role: "selected" }) };
             } else output = await editor.styleTransfer(modelBuffer, request.file.filename, prompt, editContext);
@@ -243,8 +281,14 @@ export function createApp(overrides = {}) {
       const styledUrl = generated.styledUrl || `/photos/${photoId}.jpg`;
       logEvent("generation.saved", { requestId: request.requestId, photoId });
       activity.finish(photoId, "completed", { generationMode: generated.generationMode, style: generated.label || style.label });
-      reviews.finish(photoId,"completed",{generationMode:generated.generationMode,durationMs:Math.round(performance.now()-inferenceStarted)});
+      reviews.finish(photoId,"completed",{generationMode:generated.generationMode,durationMs:Math.round(performance.now()-inferenceStarted),compositionPending:generated.postcardAssets?.compositionPending,compositionVersion:generated.postcardAssets?.compositionVersion});
       activePhotoId = null;
+      let compositionToken;
+      if (isCampaign) {
+        for (const [id,ticket] of compositionTokens) if (ticket.expires < Date.now()) compositionTokens.delete(id);
+        compositionToken = crypto.randomUUID();
+        compositionTokens.set(photoId,{token:compositionToken,expires:Date.now()+10*60*1000});
+      }
       response.json({
         success: true,
         input: `/uploads/${request.file.filename}`,
@@ -256,8 +300,9 @@ export function createApp(overrides = {}) {
           past: styledUrl,
           future: styledUrl,
           photoId,
+          compositionToken,
           photo: `/photos/${photoId}.jpg`,
-          shareUrl: photoShareUrl(request, generated.postcardAssets?.postcard || `/photos/${photoId}.jpg`, runtimeConfig.publicPhotoOrigin),
+          shareUrl: photoShareUrl(request, isCampaign ? `/takeaway/${photoId}` : `/photos/${photoId}.jpg`, runtimeConfig.publicPhotoOrigin),
           sourcePhoto: `/photos/${photoId}-source.jpg`,
           animation: null,
           printStatus: prepareStrip ? "preparing-strip" : "disabled",

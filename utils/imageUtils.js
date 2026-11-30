@@ -8,8 +8,8 @@ export async function fetchBuffer(url, signal) {
   return Buffer.from(await response.arrayBuffer());
 }
 
-export function resizeForModel(filePath, width = 1024) {
-  return sharp(filePath)
+export function resizeForModel(input, width = 1024) {
+  return sharp(input)
     .rotate()
     .resize({ width, withoutEnlargement: true })
     .jpeg({ quality: 85 })

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { photoShareUrl } from './photoShareUrl.js';
 export const validPhotoId=id=>/^\d{13}-[a-f0-9]{6}$/.test(id);
 export function createReviewStore(photos) {
   const directory=path.join(path.dirname(photos),'reviews');fs.mkdirSync(directory,{recursive:true});
@@ -14,6 +15,10 @@ export function createReviewStore(photos) {
   };
   return {
     get,
+    revision() {
+      // Records are atomically replaced, and legacy captures live in the photos directory.
+      return [directory, photos].map(dir => fs.statSync(dir, {bigint:true}).mtimeNs).join('-');
+    },
     start(record,input,reference) {
       fs.writeFileSync(path.join(directory,`${record.id}-input.jpg`),input);
       if(reference) fs.writeFileSync(path.join(directory,`${record.id}-reference.jpg`),reference);
@@ -35,12 +40,13 @@ export function createReviewStore(photos) {
       const record=get(id);if(!record)return null;
       if(kind==='input')return record.legacy?(record.hasSource?path.join(photos,`${id}-source.jpg`):null):path.join(directory,`${id}-input.jpg`);
       if(kind==='reference'&&record.hasReference)return path.join(directory,`${id}-reference.jpg`);
+      if(kind==='composition' && record.compositionVersion)return path.join(photos,`${id}-postcard.jpg`);
       if(kind==='output')return path.join(photos,`${id}.jpg`);
       return null;
     },
   };
 }
-export function mountReviews(app,store,token) {
+export function mountReviews(app,store,token,publicOrigin) {
   app.use('/api/reviews',(req,res,next)=>{
     res.setHeader('Cache-Control','no-store');
     if(!token)return res.status(503).json({message:'Review access is not configured.'});
@@ -48,7 +54,24 @@ export function mountReviews(app,store,token) {
     if(supplied.length!==expected.length || !crypto.timingSafeEqual(supplied,expected))return res.status(401).json({message:'Enter the review access code.'});
     next();
   });
-  app.get('/api/reviews',(req,res)=>res.json({reviews:store.list()}));
+  app.get('/api/reviews',(req,res)=>{
+    const revision = store.revision();
+    if (req.query.since === revision) return res.sendStatus(204);
+    res.json({reviews:store.list(), revision});
+  });
+  app.get('/api/reviews/preview/:treatment', (req,res)=>{
+    const {treatment} = req.params;
+    if (!['blush','pulse'].includes(treatment)) return res.sendStatus(404);
+    const available = store.list().filter(record =>
+      record.status === 'completed' && !record.compositionPending && record.portraitContext?.treatment === treatment);
+    // Prefer a reviewed bottle. Within each group the list is newest first.
+    available.sort((a,b) => Number(b.rating?.bottle === 'correct') - Number(a.rating?.bottle === 'correct'));
+    const record = available.find(({id}) => ['input','output'].every(kind =>
+      fs.existsSync(store.asset(id,kind))));
+    if (!record) return res.status(404).json({message:`No completed ${treatment} portrait pair is available yet.`});
+    const {id} = record;
+    res.json({id, compositionVersion:record.compositionVersion, shareUrl:photoShareUrl(req, `/takeaway/${id}`, publicOrigin)});
+  });
   app.get('/api/reviews/:id/assets/:kind',(req,res)=>{
     const asset=store.asset(req.params.id,req.params.kind);
     if(!asset || !fs.existsSync(asset))return res.status(404).json({message:'Image unavailable.'});

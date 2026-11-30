@@ -1,0 +1,13 @@
+:root { color-scheme: light; color: #29212a; background: #f7f1f4; font: 16px/1.4 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { min-height: 100svh; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 20px; padding: max(20px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom)); }
+.signature { width: 100px; height: auto; }
+.portrait { display: block; max-width: min(100%, 780px); max-height: min(75svh, 960px); width: auto; height: auto; box-shadow: 0 8px 32px #52374b24; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.action { display: inline-grid; place-items: center; min-height: 50px; border-radius: 30px; border: 1px solid #332732; padding: 10px 22px; font: 600 16px/1.2 system-ui, sans-serif; cursor: pointer; text-decoration: none; }
+a.action { background: #332732; color: white; }
+button.action { color: #332732; background: transparent; }
+.action[hidden], #status:empty { display: none; }
+.action:focus-visible { outline: 3px solid #865575; outline-offset: 4px; }
+#status { text-align: center; margin: 0; }
