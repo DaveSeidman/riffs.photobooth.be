@@ -21,6 +21,8 @@ services:
         sync: false
       - key: PUBLIC_PHOTO_ORIGIN
         sync: false
+      - key: PUBLIC_TAKEAWAY_URL
+        value: https://photobooth.lightboxlive.io/riiffs/
       - key: DATA_DIR
         value: /var/data
       - key: FAL_MODEL

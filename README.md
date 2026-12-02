@@ -33,7 +33,9 @@ Verify `/health`, then configure frontend `VITE_API_URL` with this backend's ori
 
 ## Photo storage
 
-QR codes point directly to finished postcards under `/photos/`. `PUBLIC_PHOTO_ORIGIN` must be reachable from visitors' phones. The persistent disk keeps these files across deploys; without it, QR links will break when the service restarts. Photos and uploads are excluded from Git. Files served by QR URLs are publicly accessible to anyone holding the link. Plan retention/cleanup and monitor disk capacity during the event.
+Set `PUBLIC_TAKEAWAY_URL=https://photobooth.lightboxlive.io/riiffs/` so QR codes open the branded frontend's `#/takeaway/:id` viewer. Historical `/takeaway/:id` links forward there. The public `/api/takeaways/:id` endpoint returns only the finished image path and download filename, and reports when composition is still pending. Leave `PUBLIC_TAKEAWAY_URL` empty to serve the standalone backend viewer during local development.
+
+`PUBLIC_PHOTO_ORIGIN` remains the backend's public HTTPS origin, reachable from visitors' phones. The persistent disk keeps images across deploys; without it, QR links will break when the service restarts. Photos and uploads are excluded from Git. Files served by QR URLs are publicly accessible to anyone holding the link. Plan retention/cleanup and monitor disk capacity during the event.
 
 Do not point this deployment at Every's photo directory. The existing Every service can be repurposed only if replacing its application is intended; a second hostname alone does not create a separate application.
 

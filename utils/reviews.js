@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
-import { photoShareUrl } from './photoShareUrl.js';
+import { takeawayShareUrl } from './photoShareUrl.js';
 export const validPhotoId=id=>/^\d{13}-[a-f0-9]{6}$/.test(id);
 export function createReviewStore(photos) {
   const directory=path.join(path.dirname(photos),'reviews');fs.mkdirSync(directory,{recursive:true});
@@ -52,7 +52,7 @@ export function createReviewStore(photos) {
     },
   };
 }
-export function mountReviews(app,store,token,publicOrigin) {
+export function mountReviews(app,store,token,publicOrigin,publicTakeawayUrl) {
   app.use('/api/reviews',(req,res,next)=>{
     res.setHeader('Cache-Control','no-store');
     if(!token)return res.status(503).json({message:'Review access is not configured.'});
@@ -76,7 +76,7 @@ export function mountReviews(app,store,token,publicOrigin) {
       fs.existsSync(store.asset(id,kind))));
     if (!record) return res.status(404).json({message:`No completed ${treatment} portrait pair is available yet.`});
     const {id} = record;
-    res.json({id, compositionVersion:record.compositionVersion, shareUrl:photoShareUrl(req, `/takeaway/${id}`, publicOrigin)});
+    res.json({id, compositionVersion:record.compositionVersion, shareUrl:takeawayShareUrl(req,id,publicOrigin,publicTakeawayUrl)});
   });
   app.get('/api/reviews/:id/assets/:kind',async(req,res,next)=>{
     const asset=store.asset(req.params.id,req.params.kind);

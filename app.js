@@ -1,6 +1,6 @@
 import { createReviewStore, mountReviews } from "./utils/reviews.js";
 import { falInput } from "./utils/falUtils.js";
-import { photoShareUrl } from "./utils/photoShareUrl.js";
+import { photoShareUrl, takeawayShareUrl } from "./utils/photoShareUrl.js";
 import { dramaticPoseSpec, createPostcardAsset } from "./utils/lunarExperience.js";
 import { createAnalyticsStore } from "./utils/analytics.js";
 import sharp from "sharp";
@@ -68,7 +68,7 @@ export function createApp(overrides = {}) {
     },
   }));
   app.use(express.json());
-  mountReviews(app,reviews,runtimeConfig.reviewToken,runtimeConfig.publicPhotoOrigin);
+  mountReviews(app,reviews,runtimeConfig.reviewToken,runtimeConfig.publicPhotoOrigin,runtimeConfig.publicTakeawayUrl);
   app.use("/uploads", express.static(runtimeConfig.directories.uploads));
   app.use("/photos", express.static(runtimeConfig.directories.photos));
 
@@ -125,15 +125,30 @@ export function createApp(overrides = {}) {
   const takeawayDirectory = fileURLToPath(new URL("./takeaway/", import.meta.url));
   const takeawayPage = fs.readFileSync(new URL("./utils/takeaway.html", import.meta.url),"utf8");
   app.use("/takeaway-assets", express.static(takeawayDirectory));
+  const takeawayAsset=id=>{
+    const record=reviews.get(id);
+    if(record?.compositionPending)return {status:503,code:"portrait_pending",message:"Your portrait is finishing. Please try again in a moment."};
+    if(record?.status==="composition_failed")return {status:503,code:"portrait_failed",message:"This portrait could not be finished. Please take another photo at the booth."};
+    const postcard=`${id}-postcard.jpg`;
+    const filename=fs.existsSync(path.join(runtimeConfig.directories.photos,postcard))?postcard:`${id}.jpg`;
+    if(!fs.existsSync(path.join(runtimeConfig.directories.photos,filename)))return {status:404,message:"This portrait is unavailable. Scan the QR code on the booth again."};
+    return {status:200,photo:`/photos/${filename}`,filename:`Riiffs-Lunar-${id}.jpg`};
+  };
+  app.get("/api/takeaways/:photoId",validPhotoId,(req,res)=>{
+    res.set("Cache-Control","no-store");
+    const {status,...result}=takeawayAsset(req.params.photoId);
+    if(result.code==="portrait_pending")res.set("Retry-After","3");
+    res.status(status).json(result);
+  });
   app.get("/takeaway/:photoId", validPhotoId, (req,res) => {
     const id = req.params.photoId;
-    if (reviews.get(id)?.compositionPending || reviews.get(id)?.status === "composition_failed") return res.status(503).type("text").send("Your portrait is finishing. Please refresh in a moment.");
-    const postcard = `${id}-postcard.jpg`;
-    const filename = fs.existsSync(path.join(runtimeConfig.directories.photos,postcard)) ? postcard : `${id}.jpg`;
-    if (!fs.existsSync(path.join(runtimeConfig.directories.photos,filename)))
-      return res.status(404).type("text").send("This portrait is unavailable. Scan the QR code on the booth again.");
-    res.type("html").send(takeawayPage.replaceAll("__ASSET__", `/photos/${filename}`)
-      .replace("__FILENAME__", `Riiffs-Lunar-${id}.jpg`));
+    if(runtimeConfig.publicTakeawayUrl){
+      res.set("Cache-Control","no-store");
+      return res.redirect(302,takeawayShareUrl(req,id,runtimeConfig.publicPhotoOrigin,runtimeConfig.publicTakeawayUrl));
+    }
+    const asset=takeawayAsset(id);
+    if(asset.status!==200)return res.status(asset.status).type("text").send(asset.message);
+    res.type("html").send(takeawayPage.replaceAll("__ASSET__",asset.photo).replace("__FILENAME__",asset.filename));
   });
   app.get("/photos/:photoId/strip", validPhotoId, async (request, response) => {
     await strips.refreshPrintStatuses();
@@ -302,7 +317,8 @@ export function createApp(overrides = {}) {
           photoId,
           compositionToken,
           photo: `/photos/${photoId}.jpg`,
-          shareUrl: photoShareUrl(request, isCampaign ? `/takeaway/${photoId}` : `/photos/${photoId}.jpg`, runtimeConfig.publicPhotoOrigin),
+          shareUrl: isCampaign ? takeawayShareUrl(request,photoId,runtimeConfig.publicPhotoOrigin,runtimeConfig.publicTakeawayUrl)
+            : photoShareUrl(request,`/photos/${photoId}.jpg`,runtimeConfig.publicPhotoOrigin),
           sourcePhoto: `/photos/${photoId}-source.jpg`,
           animation: null,
           printStatus: prepareStrip ? "preparing-strip" : "disabled",

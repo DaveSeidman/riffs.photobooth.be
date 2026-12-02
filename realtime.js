@@ -136,13 +136,14 @@ export function attachRealtimeServer(server, { allowedOrigins = [] } = {}) {
         if (socket.room) socket.room.clients.delete(socket);
         socket.photoId = message.photoId;
         socket.role = message.role;
+        socket.flashOnly = message.mode === "flashes";
         socket.clientId = typeof message.clientId === "string" && /^[a-zA-Z0-9-]{6,100}$/.test(message.clientId) ? message.clientId : randomUUID();
         socket.room = getRoom(message.photoId);
         socket.room.clients.add(socket);
         const room = socket.room;
         const presence = roomSnapshot(room);
-        if (presence.phones > 0 && presence.kiosks > 0) {
-          new Set([...room.clients].filter((client) => client.role === "phone").map((client) => client.clientId))
+        if (presence.phones > 0 && [...room.clients].some(client=>client.role==="kiosk"&&!client.flashOnly)) {
+          new Set([...room.clients].filter((client) => client.role === "phone"&&!client.flashOnly).map((client) => client.clientId))
             .forEach((clientId) => schedulePhone(room, clientId));
         }
         send(socket, { type: "session", serverTime: Date.now(), ...roomSnapshot(socket.room, socket) });
@@ -151,6 +152,17 @@ export function attachRealtimeServer(server, { allowedOrigins = [] } = {}) {
       }
 
       if (!socket.room) return;
+
+      if(message.type==="takeaway:flash" && socket.role==="phone") {
+        if(!Number.isFinite(message.x)||!Number.isFinite(message.y)||!["tap","download","share"].includes(message.action))return;
+        const now=Date.now(),room=socket.room;
+        // Bound bursts across all phones, keeping pops distinct and lightweight.
+        if(now-(room.lastFlashAt||0)<350)return;
+        room.lastFlashAt=now;room.updatedAt=now;
+        const flash={type:"takeaway:flash",id:randomUUID(),x:clamp(message.x,0,1),y:clamp(message.y,0,1),action:message.action};
+        room.clients.forEach(client=>{if(client.role==="kiosk"&&client.bufferedAmount<8192)send(client,flash);});
+        return;
+      }
 
       if (message.type === "takeaway:interaction" && socket.role === "phone") {
         const actions = ["grab", "pull", "cancel", "detach", "share-start", "share-complete", "download-started", "share-cancelled", "share-error"];

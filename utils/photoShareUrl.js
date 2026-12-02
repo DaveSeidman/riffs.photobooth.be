@@ -9,3 +9,11 @@ export function photoShareUrl(request, assetPath, publicOrigin = '', interfaces 
   }
   return new URL(assetPath, origin).href;
 }
+
+export function takeawayShareUrl(request,photoId,publicOrigin='',publicTakeawayUrl='') {
+  if(!publicTakeawayUrl)return photoShareUrl(request,`/takeaway/${photoId}`,publicOrigin);
+  const url=new URL(publicTakeawayUrl);
+  url.search='';
+  url.hash=`/takeaway/${photoId}`;
+  return url.href;
+}

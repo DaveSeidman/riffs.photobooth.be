@@ -20,6 +20,7 @@ export const config = {
   reviewToken: process.env.REVIEW_TOKEN || "",
   port: numberFromEnv("PORT", 8000),
   publicPhotoOrigin: process.env.PUBLIC_PHOTO_ORIGIN || "",
+  publicTakeawayUrl: process.env.PUBLIC_TAKEAWAY_URL || "",
   statusTimezone: process.env.STATUS_TIMEZONE || "America/New_York",
   falKey: process.env.FAL_KEY ?? "",
   falModel: process.env.FAL_MODEL || "fal-ai/nano-banana-2/edit",

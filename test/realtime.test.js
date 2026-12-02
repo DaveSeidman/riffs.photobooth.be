@@ -9,12 +9,12 @@ let websocketServer;
 let websocketUrl;
 const clients = [];
 
-function waitFor(socket, type) {
+function waitFor(socket, type, predicate=()=>true) {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error(`Timed out waiting for ${type}`)), 1500);
     const onMessage = (rawMessage) => {
       const message = JSON.parse(rawMessage.toString());
-      if (message.type !== type) return;
+      if (message.type !== type || !predicate(message)) return;
       clearTimeout(timeout);
       socket.off("message", onMessage);
       resolve(message);
@@ -23,7 +23,7 @@ function waitFor(socket, type) {
   });
 }
 
-async function connect(role, photoId = "portrait-123", clientId) {
+async function connect(role, photoId = "portrait-123", clientId, mode) {
   const socket = new WebSocket(websocketUrl);
   clients.push(socket);
   await new Promise((resolve, reject) => {
@@ -31,7 +31,7 @@ async function connect(role, photoId = "portrait-123", clientId) {
     socket.once("error", reject);
   });
   const session = waitFor(socket, "session");
-  socket.send(JSON.stringify({ type: "join", photoId, role, clientId }));
+  socket.send(JSON.stringify({ type: "join", photoId, role, clientId,mode }));
   return { socket, session: await session };
 }
 
@@ -42,6 +42,31 @@ before(async () => {
   websocketUrl = `ws://127.0.0.1:${server.address().port}/ws`;
 });
 
+test('phone flash coordinates stay inside their photo room and bursts do not flood the booth',async()=>{
+  const id='flash-photo-123';
+  const {socket:kiosk}=await connect('kiosk',id,undefined,'flashes');
+  const {socket:other}=await connect('kiosk','flash-other-123',undefined,'flashes');
+  const {socket:phone,session}=await connect('phone',id,undefined,'flashes');
+  assert.equal(session.handoff,null,'flash-only clients do not start legacy card transfers');
+  const received=[],crossed=[];
+  kiosk.on('message',raw=>{const value=JSON.parse(raw);if(value.type==='takeaway:flash')received.push(value);});
+  other.on('message',raw=>{if(JSON.parse(raw).type==='takeaway:flash')crossed.push(raw);});
+  const first=waitFor(kiosk,'takeaway:flash');
+  phone.send(JSON.stringify({type:'takeaway:flash',action:'tap',x:5,y:-2}));
+  const flash=await first;assert.equal(flash.x,1);assert.equal(flash.y,0);
+  phone.send(JSON.stringify({type:'takeaway:flash',action:'share',x:.3,y:.6}));
+  await new Promise(resolve=>setTimeout(resolve,380));
+  assert.equal(received.length,1,'rapid taps are coalesced into separate pops');
+  assert.equal(crossed.length,0);
+  const second=waitFor(kiosk,'takeaway:flash');
+  phone.send(JSON.stringify({type:'takeaway:flash',action:'download',x:.3,y:.6}));
+  assert.equal((await second).action,'download');
+  kiosk.send(JSON.stringify({type:'takeaway:flash',action:'tap',x:.5,y:.5}));
+  phone.send(JSON.stringify({type:'takeaway:flash',action:'tap',x:'bad',y:.5}));
+  await new Promise(resolve=>setTimeout(resolve,40));
+  assert.equal(received.length,2,'invalid coordinates and kiosk-originated flashes are ignored');
+});
+
 after(async () => {
   clients.forEach((client) => client.close());
   await new Promise((resolve) => websocketServer.close(resolve));
@@ -50,7 +75,7 @@ after(async () => {
 
 test("kiosk and phone share continuous card positions and one-time handoff completion", async () => {
   const { socket: kiosk } = await connect("kiosk");
-  const kioskPresence = waitFor(kiosk, "presence");
+  const kioskPresence = waitFor(kiosk, "presence",message=>message.phones===1);
   const { socket: phone } = await connect("phone");
   assert.equal((await kioskPresence).phones, 1);
 
