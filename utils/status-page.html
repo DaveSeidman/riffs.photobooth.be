@@ -17,7 +17,8 @@
     <div class="card"><p>Processing right now</p><strong class="value" id="processing">—</strong><p id="active">Waiting for status</p></div>
     <div class="card"><p>Failed / today</p><strong class="value" id="failed">—</strong><p id="failures">—</p></div>
   </div>
-  <section id="print-queue"><h2>Print queue</h2><p class="note">Original + chosen treatment + a different treatment. Two matching 2×6 strips per sheet.</p><div class="scroll"><table><thead><tr><th>Original photo</th><th>Second treatment</th><th>Status</th><th>Print proof</th></tr></thead><tbody id="strip-jobs"></tbody></table></div></section>
+  <section><h2>Portrait print queue</h2><p class="note" id="printer-state">Checking printer connection…</p><div class="scroll"><table><thead><tr><th>Photo ID</th><th>Status</th><th>Print proof</th></tr></thead><tbody id="portrait-print-jobs"></tbody></table></div></section>
+  <section id="print-queue" hidden><h2>Photo strips</h2><p class="note">Original + chosen treatment + a different treatment. Two matching 2×6 strips per sheet.</p><div class="scroll"><table><thead><tr><th>Original photo</th><th>Second treatment</th><th>Status</th><th>Print proof</th></tr></thead><tbody id="strip-jobs"></tbody></table></div></section>
 
   <section><h2>Service</h2><div class="details"><span class="badge" id="ai">AI: checking…</span><span class="badge" id="uptime">Uptime: —</span><span class="badge" id="interrupted">Interrupted: —</span></div></section>
   <section><h2>Recent activity</h2><div class="scroll"><table><thead><tr><th>Photo ID</th><th>Treatment</th><th>Status</th><th>Started / completed</th></tr></thead><tbody id="jobs"></tbody></table></div><p class="note">Earlier portraits are imported from saved outputs. Historical failures were not tracked before this dashboard.</p></section>
@@ -72,6 +73,20 @@
       set('processing',data.processing.length);set('active',data.processing.length?'Generating portraits':'Ready for the next portrait');
       set('failed',data.failed.today);set('failures',`${data.failed.total} failed since tracking began`);
       set('day',`Activity for ${data.today} · ${data.timezone}`);
+      const printer=data.printer||{};
+      set('printer-state',printer.enabled?(printer.connected?`${printer.printer||'Printer'} · ${printer.dryRun?'Dry run':printer.printing?'Printing':'Connected'} · ${printer.queued??0} queued. ${printer.message}`:printer.message):'Automatic printing is disabled.');
+      const portraitRows=(printer.recent||[]).map(job=>{
+        const row=document.createElement('tr');
+        const labels={'submitting':'Sending to printer','print-queued':'Queued','printing':'Printing','printed':'Printed','print-held':'Held','print-stopped':'Stopped','print-cancelled':'Cancelled','print-failed':'Print failed','print-interrupted':'Interrupted','dry-run':'Dry run'};
+        for(const value of [job.photoId,labels[job.status]||job.status]){const cell=document.createElement('td');cell.textContent=value;row.append(cell);}
+        const proof=document.createElement('td');
+        if(job.error){const message=document.createElement('span');message.textContent=job.error+' ';proof.append(message);}
+        if(job.proofUrl){const link=document.createElement('a');link.href=job.proofUrl;link.textContent='View portrait';link.target='_blank';link.rel='noopener';proof.append(link);}
+        row.append(proof);return row;
+      });
+      if(!portraitRows.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=3;cell.textContent='New finished portraits will appear here.';row.append(cell);portraitRows.push(row);}
+      document.getElementById('portrait-print-jobs').replaceChildren(...portraitRows);
+      document.getElementById('print-queue').hidden=!data.strips?.recent?.length;
       const stripRows=(data.strips?.recent||[]).map(job=>{
         const row=document.createElement('tr');
         const photoCell=document.createElement('td');

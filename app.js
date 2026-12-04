@@ -6,6 +6,7 @@ import { createAnalyticsStore } from "./utils/analytics.js";
 import sharp from "sharp";
 import { createGenerationFallback } from "./utils/generationFallback.js";
 import { createStripPipeline } from "./utils/stripPipeline.js";
+import { createPostcardPrinter } from "./utils/postcardPrinter.js";
 import { logEvent } from "./utils/logger.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,6 +40,8 @@ export function createApp(overrides = {}) {
   const activity = createActivityStore(runtimeConfig.directories.photos, { timezone: runtimeConfig.statusTimezone });
   const strips = createStripPipeline({ directory: runtimeConfig.directories.photos, editor, generation, settings: runtimeConfig.print, uploadPrint: overrides.uploadPrint });
   app.locals.strips = strips;
+  const postcards=createPostcardPrinter({directory:runtimeConfig.directories.photos,settings:runtimeConfig.print,uploadPrint:overrides.uploadPrint,fetchStatus:overrides.fetchPrintStatus});
+  app.locals.postcards=postcards;
   const pathForPhoto = (id) => path.join(runtimeConfig.directories.photos, `${id}.jpg`);
   const startedAt = Date.now();
   const statusPage = (_request, response) => response.type("html").send(fs.readFileSync(new URL("./utils/status-page.html", import.meta.url), "utf8"));
@@ -79,7 +82,7 @@ export function createApp(overrides = {}) {
   }));
   app.get("/status", statusPage);
   app.get("/api/status", async (_request, response) => {
-    await strips.refreshPrintStatuses();
+    await Promise.all([strips.refreshPrintStatuses(),postcards.refresh()]);
     response.set("Cache-Control", "no-store").json({
     ...activity.snapshot(),
     analytics: analytics.snapshot(),
@@ -88,10 +91,7 @@ export function createApp(overrides = {}) {
     uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
     generation: generation.policy(),
     strips: strips.snapshot(),
-    printer: { enabled: Boolean(runtimeConfig.print?.autoSubmit && runtimeConfig.print?.serverUrl && runtimeConfig.print?.conferenceDate), queued: null, printing: null,
-      message: runtimeConfig.print?.autoSubmit && runtimeConfig.print?.serverUrl && runtimeConfig.print?.conferenceDate
-        ? "Automatic strip submission is configured. Physical printer status is available on the local print server."
-        : "Automatic printing is disabled. Prepared strips remain available for preview; configure the date and print server before enabling automatic submission." },
+    printer: postcards.snapshot(),
     });
   });
   app.post("/api/status/completed/reset", (request, response) => {
@@ -193,7 +193,10 @@ export function createApp(overrides = {}) {
           compositionLayout=candidate;
       }
       reviews.finish(req.params.photoId,"completed",{compositionPending:false,compositionVersion:3,bottleRenderer:"threejs",compositionLayout});
-      res.json({success:true});
+      let printStatus='disabled';
+      try{printStatus=postcards.enqueue(req.params.photoId,target).status;}
+      catch(error){printStatus='print-failed';logEvent('postcard.print-failed',{photoId:req.params.photoId,error:error.message},'error');}
+      res.json({success:true,printStatus});
     } catch (error) { next(error); }
     finally { if (req.file) await fs.promises.unlink(req.file.path).catch(()=>{}); }
   });
@@ -321,7 +324,7 @@ export function createApp(overrides = {}) {
             : photoShareUrl(request,`/photos/${photoId}.jpg`,runtimeConfig.publicPhotoOrigin),
           sourcePhoto: `/photos/${photoId}-source.jpg`,
           animation: null,
-          printStatus: prepareStrip ? "preparing-strip" : "disabled",
+          printStatus: prepareStrip ? "preparing-strip" : isCampaign&&postcards.enabled ? "awaiting-composition" : "disabled",
           stripStatusUrl: prepareStrip ? `/photos/${photoId}/strip` : null,
           mode,
           styleProfile: generated.styleProfile || style.id,

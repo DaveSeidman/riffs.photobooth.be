@@ -49,6 +49,21 @@ test("both campaign prompts direct serious expressions, reconstruct eligible cro
     assert.match(prompt, /brand through the existing colour palette, atmospheric light, clouds and refined tailoring/);
   }
 });
+test("Both fragrances stage every guest on the right with headroom and clear foreground", () => {
+  const blush=dramaticPoseSpec({peopleCount:3,treatment:"blush"});
+  const pulse=dramaticPoseSpec({peopleCount:3,treatment:"pulse"});
+  for(const {prompt,id} of [blush,pulse]) {
+    assert.match(id,/v23$/);
+    assert.match(prompt,/entire cast on the RIGHT/);
+    assert.match(prompt,/lower-left foreground/);
+    assert.match(prompt,/highest hairline at least 30 percent down/);
+    assert.match(prompt,/both endpoints are at exactly the same height/);
+    assert.match(prompt,/ENTIRE tabletop is empty/);
+    assert.match(prompt,/product-shaped reflections or shadows/);
+    assert.match(prompt,/Open space does NOT mean blank white space/);
+    assert.doesNotMatch(prompt,/fixed product at|x=4.5/);
+  }
+});
 test("postcard has physical 4 by 6 proportions and 300 dpi metadata", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "lunar-postcard-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

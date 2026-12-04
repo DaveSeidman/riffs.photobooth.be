@@ -14,6 +14,7 @@ test('public takeaway exposes only the finished photo and forwards historical li
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
   const photos=path.join(dir,'photos');
   const runtime={...config,reviewToken:'test-access',allowedOrigins:['https://photobooth.lightboxlive.io'],
+    print:{autoSubmit:false,prepareStrips:false},
     publicTakeawayUrl:'https://photobooth.lightboxlive.io/riiffs/',
     publicPhotoOrigin:'https://photos.example.com',directories:{photos,uploads:path.join(dir,'uploads')}};
   const app=createApp({config:runtime,editor:{
