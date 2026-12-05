@@ -141,12 +141,12 @@ test("campaign preserves source detail, sends identity and bottle references, an
   assert.equal(response.body.output.tile, undefined);
   await request(app).get(response.body.output.postcard).expect(200);
 });
-test("invalid context is rejected before billing and failed campaign generation never masquerades as a successful local filter", async (t) => {
+test("invalid context is rejected before billing and a provider 422 still produces a postcard", async (t) => {
   let calls = 0;
   const app = await appFor(t, {
     async styleTransfer() {
       calls++;
-      throw new Error("Mock provider offline");
+      throw Object.assign(new Error("Unprocessable Entity"), { status: 422 });
     },
   });
   await request(app)
@@ -156,13 +156,17 @@ test("invalid context is rejected before billing and failed campaign generation 
     .attach("photo", photo, "pair.jpg")
     .expect(400);
   assert.equal(calls, 0);
-  await request(app)
+  const response = await request(app)
     .post("/submit")
     .field("style", "dramatic-pose")
     .field("portraitContext", JSON.stringify(context))
     .attach("photo", photo, "pair.jpg")
-    .expect(500);
+    .expect(200);
   assert.equal(calls, 1);
+  assert.equal(response.body.output.generationMode, "local");
+  assert.equal(response.body.output.fallbackReason, "error");
+  assert.equal(response.body.output.compositionPending, true);
+  await request(app).get(response.body.output.postcard).expect(200);
 });
 
 test("both treatments reach generation with the correct bottle and postcard palette", async (t) => {

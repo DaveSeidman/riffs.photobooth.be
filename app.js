@@ -273,9 +273,23 @@ export function createApp(overrides = {}) {
         ? Promise.resolve().then(() => editor.upload(modelBuffer, request.file.filename))
         : null;
       const primaryReady = (async () => {
-        const runner = isCampaign ? { run: async ({ aiTask }) => ({
-          ...await aiTask(AbortSignal.timeout(runtimeConfig.campaignTimeoutMs || 120000)), generationMode: 'ai',
-        }) } : generation;
+        const runner = isCampaign ? { run: async ({ aiTask }) => {
+          const signal = AbortSignal.timeout(runtimeConfig.campaignTimeoutMs || 120000);
+          try {
+            return { ...await aiTask(signal), generationMode: "ai" };
+          } catch (error) {
+            const fallbackReason = signal.aborted ? "timeout" : "error";
+            logEvent("generation.campaign-fallback", {
+              requestId: request.requestId, photoId, fallbackReason,
+              status: error.status, message: error.message,
+            }, "warn");
+            setStage("finishing");
+            return {
+              buffer: await sharp(originalBuffer).rotate().jpeg({ quality: 94 }).toBuffer(),
+              generationMode: "local", fallbackReason,
+            };
+          }
+        } } : generation;
         const generated = await runner.run({ photoId, role: "selected", styleId: style.id, sourceBuffer: originalBuffer, startedAt: inferenceStarted, deadlineMs, failureSimulation,
           aiTask: async (signal) => {
             if (!aiAvailable) throw new Error("AI service is not configured.");
