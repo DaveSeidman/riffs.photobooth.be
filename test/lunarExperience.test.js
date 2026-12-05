@@ -22,10 +22,12 @@ test("the medium campaign prompt keeps source guests recognizable and uses the e
   for (const peopleCount of [1, 2, 4]) {
     const spec = dramaticPoseSpec({ peopleCount, treatment: "pulse" });
     assert.equal(spec.aspectRatio, "2:3");
-    assert.match(spec.id, /v25$/);
+    assert.match(spec.id, /v26$/);
     assert.match(spec.prompt, new RegExp(`The booth estimates ${peopleCount} guests`));
     assert.match(spec.prompt, /more than half their face visible exactly once/);
     assert.match(spec.prompt, /Avoid adding, merging or duplicating faces/);
+    assert.match(spec.prompt, /Ignore incidental people behind the posing group/);
+    assert.match(spec.prompt, /Keep foreground guests posing in the group even when each occupies less than half the width/);
     assert.match(spec.prompt, /Keep every guest recognizable and distinct/);
   }
   assert.throws(() => dramaticPoseSpec({ peopleCount: 5 }));
