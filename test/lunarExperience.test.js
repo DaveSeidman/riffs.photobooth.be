@@ -21,6 +21,9 @@ const photo = await sharp({
 test("campaign direction preserves identities, supports solo and groups, and never assigns scent by appearance", () => {
   const pair = dramaticPoseSpec(context);
   assert.equal(pair.aspectRatio, "2:3");
+  assert.match(pair.prompt, /^HIGHEST PRIORITY — PRESERVE EACH GUEST’S LIKENESS/);
+  assert.match(pair.prompt, /Never average faces/);
+  assert.match(pair.prompt, /FINAL LIKENESS CHECK/);
   assert.match(pair.prompt, /Include ALL of them exactly once/);
   assert.match(pair.prompt, /face visibility rule in CAST SELECTION overrides the estimate/);
   assert.match(pair.prompt, /more than half of their face is visible/);
@@ -53,7 +56,7 @@ test("Both fragrances stage every guest on the right with headroom and clear for
   const blush=dramaticPoseSpec({peopleCount:3,treatment:"blush"});
   const pulse=dramaticPoseSpec({peopleCount:3,treatment:"pulse"});
   for(const {prompt,id} of [blush,pulse]) {
-    assert.match(id,/v23$/);
+    assert.match(id,/v24$/);
     assert.match(prompt,/entire cast on the RIGHT/);
     assert.match(prompt,/lower-left foreground/);
     assert.match(prompt,/highest hairline at least 30 percent down/);
