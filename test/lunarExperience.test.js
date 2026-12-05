@@ -18,53 +18,33 @@ const photo = await sharp({
 })
   .jpeg()
   .toBuffer();
-test("campaign direction preserves identities, supports solo and groups, and never assigns scent by appearance", () => {
-  const pair = dramaticPoseSpec(context);
-  assert.equal(pair.aspectRatio, "2:3");
-  assert.match(pair.prompt, /^HIGHEST PRIORITY — PRESERVE EACH GUEST’S LIKENESS/);
-  assert.match(pair.prompt, /Never average faces/);
-  assert.match(pair.prompt, /FINAL LIKENESS CHECK/);
-  assert.match(pair.prompt, /Include ALL of them exactly once/);
-  assert.match(pair.prompt, /face visibility rule in CAST SELECTION overrides the estimate/);
-  assert.match(pair.prompt, /more than half of their face is visible/);
-  assert.match(pair.prompt, /EVERY included guest must have a serious, composed, confident/);
-  assert.match(pair.prompt, /no products, perfume bottles, text, logos/);
-  assert.doesNotMatch(pair.prompt,/IMAGE 2|PRODUCT ACCURACY|Include BOTH/);
-  assert.match(pair.prompt, /Never infer gender/);
-  assert.match(dramaticPoseSpec({ peopleCount: 1 }).prompt, /One close portrait retaining the source head angle/);
-  assert.match(dramaticPoseSpec({ peopleCount: 4 }).prompt, /all eligible guests/);
+test("the medium campaign prompt keeps source guests recognizable and uses the estimated count", () => {
+  for (const peopleCount of [1, 2, 4]) {
+    const spec = dramaticPoseSpec({ peopleCount, treatment: "pulse" });
+    assert.equal(spec.aspectRatio, "2:3");
+    assert.match(spec.id, /v25$/);
+    assert.match(spec.prompt, new RegExp(`The booth estimates ${peopleCount} guests`));
+    assert.match(spec.prompt, /more than half their face visible exactly once/);
+    assert.match(spec.prompt, /Avoid adding, merging or duplicating faces/);
+    assert.match(spec.prompt, /Keep every guest recognizable and distinct/);
+  }
   assert.throws(() => dramaticPoseSpec({ peopleCount: 5 }));
   assert.throws(() => dramaticPoseSpec({ peopleCount: 2, affinities: ["pulse"] }));
 });
-test("both campaign prompts direct serious expressions, reconstruct eligible cropped guests and forbid suggestive content", () => {
+
+test("both medium prompts retain editorial, wardrobe and tabletop constraints", () => {
   for (const treatment of ["blush", "pulse"]) {
-    const {prompt} = dramaticPoseSpec({peopleCount: 3, treatment});
-    assert.match(prompt, /even if they are smiling in IMAGE 1/);
-    assert.match(prompt, /Gently close their lips/);
-    assert.match(prompt, /No smiling, grinning, laughter, visible teeth/);
-    assert.doesNotMatch(prompt, /keep the source expression|Preserve their expression|slightly parted/);
-    assert.match(prompt, /complete any cropped shoulders, clothed torso, body and missing facial edge/);
-    assert.match(prompt, /people with half or less of their face visible/);
-    assert.match(prompt, /No nudity, partial nudity, see-through clothing/);
-    assert.match(prompt, /sexual or suggestive poses/);
-    assert.match(prompt, /opaque, elegant tailored clothing covering the chest and torso/);
-    assert.match(prompt, /strictly age-appropriate, nonsexual styling/);
-    assert.match(prompt, /brand through the existing colour palette, atmospheric light, clouds and refined tailoring/);
-  }
-});
-test("Both fragrances stage every guest on the right with headroom and clear foreground", () => {
-  const blush=dramaticPoseSpec({peopleCount:3,treatment:"blush"});
-  const pulse=dramaticPoseSpec({peopleCount:3,treatment:"pulse"});
-  for(const {prompt,id} of [blush,pulse]) {
-    assert.match(id,/v24$/);
-    assert.match(prompt,/entire cast on the RIGHT/);
-    assert.match(prompt,/lower-left foreground/);
-    assert.match(prompt,/highest hairline at least 30 percent down/);
-    assert.match(prompt,/both endpoints are at exactly the same height/);
-    assert.match(prompt,/ENTIRE tabletop is empty/);
-    assert.match(prompt,/product-shaped reflections or shadows/);
-    assert.match(prompt,/Open space does NOT mean blank white space/);
-    assert.doesNotMatch(prompt,/fixed product at|x=4.5/);
+    const { prompt } = dramaticPoseSpec({ peopleCount: 3, treatment });
+    assert.match(prompt, /relaxed, serious expressions/);
+    assert.match(prompt, /fully clothed, nonsexual and age-appropriate/);
+    assert.match(prompt, /Complete cropped shoulders, clothed bodies and missing facial edges/);
+    assert.match(prompt, /every face right of center/);
+    assert.match(prompt, /highest hairline at least 30% from the top/);
+    assert.match(prompt, /left half and the upper 30% clear/);
+    assert.match(prompt, /perfectly horizontal rear edge/);
+    assert.match(prompt, /Keep the table empty and the camera level/);
+    assert.match(prompt, /no perfume bottles, props, product shadows, text, graphics, logos or watermark/);
+    assert.doesNotMatch(prompt, /IMAGE 2|PRODUCT ACCURACY/);
   }
 });
 test("postcard has physical 4 by 6 proportions and 300 dpi metadata", async (t) => {
@@ -134,7 +114,7 @@ test("campaign preserves source detail, sends identity and bottle references, an
   assert.equal(uploads, 1);
   assert.equal(sourceWidth, 1024);
   assert.doesNotMatch(prompt, /IMAGE 2/);
-  assert.match(prompt, /IDENTITY LOCK:/);
+  assert.match(prompt, /Keep every guest recognizable and distinct/);
   assert.equal(response.body.output.generationMode, "ai");
   assert.equal(response.body.output.printStatus, "disabled");
   assert.match(response.body.output.postcard, /-postcard.jpg$/);
@@ -173,12 +153,6 @@ test("both treatments reach generation with the correct bottle and postcard pale
   for (const treatment of ["blush", "pulse"]) {
     const spec = dramaticPoseSpec({peopleCount: 3, treatment});
     assert.equal(spec.aspectRatio, "2:3");
-    assert.match(spec.prompt, /IDENTITY LOCK:/);
-    assert.match(spec.prompt, /Include ALL of them exactly once/);
-    assert.match(spec.prompt, /Never complete a cropped body by inventing a face/);
-    assert.match(spec.prompt, /use only their own source face/);
-    assert.match(spec.prompt, /no products, perfume bottles, text, logos/);
-    assert.doesNotMatch(spec.prompt, /PRODUCT ACCURACY|IMAGE 2/);
     let prompt;
     const app = await appFor(t, {
       async upload() { return "https://test.invalid/reference.jpg"; },
@@ -193,7 +167,7 @@ test("both treatments reach generation with the correct bottle and postcard pale
       .field("portraitContext", JSON.stringify({peopleCount: 1, treatment}))
       .attach("photo", photo, "guest.jpg").expect(200);
     assert.equal(response.body.output.styleLabel, treatment === "blush" ? "Lunar Blush" : "Lunar Pulse");
-    assert.match(prompt, treatment === "blush" ? /powder-pink clouds/ : /Deep black-plum/);
+    assert.match(prompt, treatment === "blush" ? /powder-pink clouds/ : /black-plum atmosphere/);
     const postcard = await request(app).get(response.body.output.postcard).expect(200);
     const {data} = await sharp(postcard.body).extract({left: 10, top: 1790, width: 1, height: 1}).raw().toBuffer({resolveWithObject: true});
     assert.ok(Math.abs(data[0]-171)<5,"the AI photograph fills the background through the bottom edge");
