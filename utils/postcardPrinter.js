@@ -68,6 +68,7 @@ export function createPostcardPrinter({directory,settings={},uploadPrint=sendToP
       return refreshing;
     },
     get:photoId=>jobs.get(photoId),
+    proofPath:photoId=>jobs.has(photoId)?path.join(storage,`${photoId}.jpg`):null,
     whenIdle:()=>Promise.all([...tasks.values()]),
     snapshot:()=>({enabled,connected:enabled?Boolean(remote&&!error):null,printer:remote?.printer||null,dryRun:remote?.dryRun??null,
       queued:remote&&!error?remote.queued:null,printing:remote&&!error?remote.printing:null,

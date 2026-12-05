@@ -123,6 +123,21 @@ export function createApp(overrides = {}) {
     next();
   };
   const takeawayDirectory = fileURLToPath(new URL("./takeaway/", import.meta.url));
+  app.get("/api/print-queue/:photoId/thumbnail/:kind", validPhotoId, async (req, res, next) => {
+    const { photoId, kind } = req.params;
+    const proof = postcards.proofPath(photoId);
+    if (!proof || !["source", "composition"].includes(kind)) return res.sendStatus(404);
+    const filename = kind === "source"
+      ? path.join(runtimeConfig.directories.photos, `${photoId}-source.jpg`)
+      : fs.existsSync(proof) ? proof : path.join(runtimeConfig.directories.photos, `${photoId}-postcard.jpg`);
+    if (!fs.existsSync(filename)) return res.sendStatus(404);
+    try {
+      const thumbnail = await sharp(filename).rotate().resize({
+        width: 160, height: 220, fit: "inside", withoutEnlargement: true,
+      }).jpeg({ quality: 80 }).toBuffer();
+      res.set("Cache-Control", "private, max-age=300").type("jpeg").send(thumbnail);
+    } catch (error) { next(error); }
+  });
   const takeawayPage = fs.readFileSync(new URL("./utils/takeaway.html", import.meta.url),"utf8");
   app.use("/takeaway-assets", express.static(takeawayDirectory));
   const takeawayAsset=id=>{

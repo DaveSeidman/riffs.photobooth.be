@@ -7,6 +7,9 @@
   :root{color-scheme:dark;font-family:Arial,sans-serif;color:#ecece7;background:#101112}*{box-sizing:border-box}body{margin:0}main{max-width:1180px;margin:auto;padding:48px 28px}header{display:flex;justify-content:space-between;align-items:start;gap:20px;margin-bottom:28px}.eyebrow{font-size:12px;letter-spacing:.13em;text-transform:uppercase;color:#aaadaf}h1{font-size:clamp(36px,6vw,64px);letter-spacing:-.06em;font-weight:500;margin:12px 0}h2{font-size:20px;font-weight:500;margin:0 0 20px}p{line-height:1.6}.live{color:#8cd6a8}.badge{display:inline-block;border:1px solid #505458;padding:9px 12px;border-radius:4px;font-size:13px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card,section{border:1px solid #34373a;background:#1a1c1e;padding:24px}.card p{margin:0;color:#aaadaf;font-size:13px}.value{display:block;font-size:56px;letter-spacing:-.06em;margin:18px 0 12px}.note{color:#aaadaf;font-size:13px}section{margin-top:24px}.details{display:flex;gap:12px;flex-wrap:wrap}table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:16px 8px;border-bottom:1px solid #34373a}th{font-weight:400;color:#aaadaf;font-size:12px}td:first-child{font-family:monospace}.scroll{overflow:auto}#connection{font-size:13px;text-align:right}#connection[data-stale=true]{color:#ff9c8e}footer{margin-top:24px;color:#aaadaf;font-size:12px}@media(max-width:760px){.grid{grid-template-columns:repeat(2,1fr)}header{display:block}#connection{text-align:left}.card{padding:18px}}@media(max-width:400px){.grid{grid-template-columns:1fr}}
   #reset-total{margin-top:10px;padding:6px 9px;border:1px solid #505458;border-radius:4px;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:12px}#reset-total:disabled{opacity:.5;cursor:wait}#reset-error{color:#ff9c8e;margin-top:8px}
   a{color:#9de1ec;text-underline-offset:3px}a:hover{color:#d4f5fb}button,select{font:inherit;font-size:13px;color:inherit;background:#25282b;border:1px solid #505458;border-radius:4px;padding:9px 12px}button{cursor:pointer}button:hover{background:#303438}button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid #9de1ec;outline-offset:3px}.grid{margin-top:0}.grid .card{padding:16px 20px}.grid .value{font-size:36px;line-height:1;margin:10px 0}.grid .card p{font-size:12px}#print-queue{margin-top:24px;border-color:#505458}#print-queue h2{font-size:26px}#connection[data-stale=false]{color:#8cd6a8}td[data-print-status="printing"],td[data-print-status="print-queued"]{color:#9de1ec;font-weight:600}td[data-print-status="printed"]{color:#8cd6a8}td[data-print-status="print-failed"],td[data-print-status="print-stopped"],td[data-print-status="print-held"]{color:#ffb9a5}
+  .print-thumbnail{display:block;width:74px;height:104px;object-fit:contain;background:#121313;border-radius:4px}
+  .print-thumbnail-link{display:inline-block}
+  .print-thumbnail-missing{display:block;color:#aaadaf;font-size:12px}
 </style>
 <main>
   <div style="position:fixed;top:8px;right:8px;z-index:100;padding:6px 9px;background:#000;color:#fff;font:10px/1.3 monospace;pointer-events:none">D01 / BACKEND STATUS</div>
@@ -17,7 +20,7 @@
     <div class="card"><p>Processing right now</p><strong class="value" id="processing">—</strong><p id="active">Waiting for status</p></div>
     <div class="card"><p>Failed / today</p><strong class="value" id="failed">—</strong><p id="failures">—</p></div>
   </div>
-  <section><h2>Portrait print queue</h2><p class="note" id="printer-state">Checking printer connection…</p><div class="scroll"><table><thead><tr><th>Photo ID</th><th>Status</th><th>Print proof</th></tr></thead><tbody id="portrait-print-jobs"></tbody></table></div></section>
+  <section><h2>Portrait print queue</h2><p class="note" id="printer-state">Checking printer connection…</p><div class="scroll"><table><thead><tr><th>Photo ID</th><th>Status</th><th>Original</th><th>Final composition</th></tr></thead><tbody id="portrait-print-jobs"></tbody></table></div></section>
   <section id="print-queue" hidden><h2>Photo strips</h2><p class="note">Original + chosen treatment + a different treatment. Two matching 2×6 strips per sheet.</p><div class="scroll"><table><thead><tr><th>Original photo</th><th>Second treatment</th><th>Status</th><th>Print proof</th></tr></thead><tbody id="strip-jobs"></tbody></table></div></section>
 
   <section><h2>Service</h2><div class="details"><span class="badge" id="ai">AI: checking…</span><span class="badge" id="uptime">Uptime: —</span><span class="badge" id="interrupted">Interrupted: —</span></div></section>
@@ -63,6 +66,19 @@
     const csv=['event,count,traffic,since',...Object.keys(eventLabels).map(key=>`${key},${analytics.counts[environment]?.[key]||0},${environment},${analytics.since}`)].join('\n');
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const link=document.createElement('a');link.href=url;link.download=`photobooth-analytics-${environment}.csv`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
+  function printThumbnail(job,kind,label,url){
+    const cell=document.createElement('td');
+    const link=document.createElement('a');
+    link.className='print-thumbnail-link';link.href=url;link.target='_blank';link.rel='noopener';
+    const image=document.createElement('img');
+    image.className='print-thumbnail';image.alt=label;image.loading='lazy';image.decoding='async';
+    image.onerror=()=>{
+      const message=document.createElement('span');message.className='print-thumbnail-missing';
+      message.textContent='Preview unavailable';link.replaceWith(message);
+    };
+    image.src=`/api/print-queue/${encodeURIComponent(job.photoId)}/thumbnail/${kind}`;
+    link.append(image);cell.append(link);return cell;
+  }
   async function refresh(){
     try{
       const response=await fetch('/api/status',{cache:'no-store'});
@@ -79,12 +95,17 @@
         const row=document.createElement('tr');
         const labels={'submitting':'Sending to printer','print-queued':'Queued','printing':'Printing','printed':'Printed','print-held':'Held','print-stopped':'Stopped','print-cancelled':'Cancelled','print-failed':'Print failed','print-interrupted':'Interrupted','dry-run':'Dry run'};
         for(const value of [job.photoId,labels[job.status]||job.status]){const cell=document.createElement('td');cell.textContent=value;row.append(cell);}
-        const proof=document.createElement('td');
-        if(job.error){const message=document.createElement('span');message.textContent=job.error+' ';proof.append(message);}
-        if(job.proofUrl){const link=document.createElement('a');link.href=job.proofUrl;link.textContent='View portrait';link.target='_blank';link.rel='noopener';proof.append(link);}
-        row.append(proof);return row;
+        if(job.error){
+          const message=document.createElement('p');message.className='note';message.textContent=job.error;
+          row.lastElementChild.append(message);
+        }
+        row.append(
+          printThumbnail(job,'source','Open original portrait',`/photos/${encodeURIComponent(job.photoId)}-source.jpg`),
+          printThumbnail(job,'composition','Open final composition',job.proofUrl),
+        );
+        return row;
       });
-      if(!portraitRows.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=3;cell.textContent='New finished portraits will appear here.';row.append(cell);portraitRows.push(row);}
+      if(!portraitRows.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=4;cell.textContent='New finished portraits will appear here.';row.append(cell);portraitRows.push(row);}
       document.getElementById('portrait-print-jobs').replaceChildren(...portraitRows);
       document.getElementById('print-queue').hidden=!data.strips?.recent?.length;
       const stripRows=(data.strips?.recent||[]).map(job=>{

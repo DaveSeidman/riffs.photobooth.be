@@ -51,6 +51,15 @@ test('only the final branded postcard reaches the printer, once, through an auth
   assert.deepEqual(bytes,await fs.readFile(path.join(photos,`${photoId}-postcard.jpg`)),'upload is the exact finished composition');
   const metadata=await sharp(bytes).metadata();
   assert.deepEqual([metadata.width,metadata.height,metadata.density],[1200,1800,300]);
+  const thumbnail = kind => request(app).get(`/api/print-queue/${photoId}/thumbnail/${kind}`);
+  const originalThumb = await thumbnail('source').expect('Content-Type', /image\/jpeg/).expect(200);
+  const finalThumb = await thumbnail('composition').expect('Content-Type', /image\/jpeg/).expect(200);
+  const expectedFinal = await sharp(bytes).rotate().resize({
+    width: 160, height: 220, fit: 'inside', withoutEnlargement: true,
+  }).jpeg({ quality: 80 }).toBuffer();
+  assert.deepEqual(finalThumb.body, expectedFinal);
+  assert.notDeepEqual(originalThumb.body, finalThumb.body);
+  await thumbnail('missing').expect(404);
   await save().expect(200);await app.locals.postcards.whenIdle();
   assert.equal(received.length,1,'duplicate composition uploads must not print again');
   const status=await request(app).get('/api/status').expect(200);
