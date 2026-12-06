@@ -70,9 +70,20 @@ export function createPostcardPrinter({directory,settings={},uploadPrint=sendToP
     get:photoId=>jobs.get(photoId),
     proofPath:photoId=>jobs.has(photoId)?path.join(storage,`${photoId}.jpg`):null,
     whenIdle:()=>Promise.all([...tasks.values()]),
-    snapshot:()=>({enabled,connected:enabled?Boolean(remote&&!error):null,printer:remote?.printer||null,dryRun:remote?.dryRun??null,
-      queued:remote&&!error?remote.queued:null,printing:remote&&!error?remote.printing:null,
-      message:!enabled?'Automatic printing is disabled.':error||'Finished 4×6 portraits are sent automatically to the printer service.',
-      recent:[...jobs.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,12)}),
+    snapshot(requestedPage=1){
+      const pageSize=12;
+      const sorted=[...jobs.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.photoId.localeCompare(a.photoId));
+      const total=sorted.length;
+      const pages=Math.max(1,Math.ceil(total/pageSize));
+      const page=Number.isSafeInteger(requestedPage)?Math.max(1,Math.min(requestedPage,pages)):1;
+      const offset=(page-1)*pageSize;
+      return {
+        enabled,connected:enabled?Boolean(remote&&!error):null,printer:remote?.printer||null,dryRun:remote?.dryRun??null,
+        queued:remote&&!error?remote.queued:null,printing:remote&&!error?remote.printing:null,
+        message:!enabled?'Automatic printing is disabled.':error||'Finished 4×6 portraits are sent automatically to the printer service.',
+        recent:sorted.slice(offset,offset+pageSize),
+        pagination:{page,pages,total,pageSize},
+      };
+    },
   };
 }

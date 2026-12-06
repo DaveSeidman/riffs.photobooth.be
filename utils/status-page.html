@@ -7,6 +7,8 @@
   :root{color-scheme:dark;font-family:Arial,sans-serif;color:#ecece7;background:#101112}*{box-sizing:border-box}body{margin:0}main{max-width:1180px;margin:auto;padding:48px 28px}header{display:flex;justify-content:space-between;align-items:start;gap:20px;margin-bottom:28px}.eyebrow{font-size:12px;letter-spacing:.13em;text-transform:uppercase;color:#aaadaf}h1{font-size:clamp(36px,6vw,64px);letter-spacing:-.06em;font-weight:500;margin:12px 0}h2{font-size:20px;font-weight:500;margin:0 0 20px}p{line-height:1.6}.live{color:#8cd6a8}.badge{display:inline-block;border:1px solid #505458;padding:9px 12px;border-radius:4px;font-size:13px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card,section{border:1px solid #34373a;background:#1a1c1e;padding:24px}.card p{margin:0;color:#aaadaf;font-size:13px}.value{display:block;font-size:56px;letter-spacing:-.06em;margin:18px 0 12px}.note{color:#aaadaf;font-size:13px}section{margin-top:24px}.details{display:flex;gap:12px;flex-wrap:wrap}table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:16px 8px;border-bottom:1px solid #34373a}th{font-weight:400;color:#aaadaf;font-size:12px}td:first-child{font-family:monospace}.scroll{overflow:auto}#connection{font-size:13px;text-align:right}#connection[data-stale=true]{color:#ff9c8e}footer{margin-top:24px;color:#aaadaf;font-size:12px}@media(max-width:760px){.grid{grid-template-columns:repeat(2,1fr)}header{display:block}#connection{text-align:left}.card{padding:18px}}@media(max-width:400px){.grid{grid-template-columns:1fr}}
   #reset-total{margin-top:10px;padding:6px 9px;border:1px solid #505458;border-radius:4px;background:transparent;color:inherit;cursor:pointer;font:inherit;font-size:12px}#reset-total:disabled{opacity:.5;cursor:wait}#reset-error{color:#ff9c8e;margin-top:8px}
   a{color:#9de1ec;text-underline-offset:3px}a:hover{color:#d4f5fb}button,select{font:inherit;font-size:13px;color:inherit;background:#25282b;border:1px solid #505458;border-radius:4px;padding:9px 12px}button{cursor:pointer}button:hover{background:#303438}button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid #9de1ec;outline-offset:3px}.grid{margin-top:0}.grid .card{padding:16px 20px}.grid .value{font-size:36px;line-height:1;margin:10px 0}.grid .card p{font-size:12px}#print-queue{margin-top:24px;border-color:#505458}#print-queue h2{font-size:26px}#connection[data-stale=false]{color:#8cd6a8}td[data-print-status="printing"],td[data-print-status="print-queued"]{color:#9de1ec;font-weight:600}td[data-print-status="printed"]{color:#8cd6a8}td[data-print-status="print-failed"],td[data-print-status="print-stopped"],td[data-print-status="print-held"]{color:#ffb9a5}
+  .print-pagination{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+  .print-pagination button:disabled{opacity:.45;cursor:default}
   .print-thumbnail{display:block;width:74px;height:104px;object-fit:contain;background:#121313;border-radius:4px}
   .print-thumbnail-link{display:inline-block}
   .print-thumbnail-missing{display:block;color:#aaadaf;font-size:12px}
@@ -20,7 +22,7 @@
     <div class="card"><p>Processing right now</p><strong class="value" id="processing">—</strong><p id="active">Waiting for status</p></div>
     <div class="card"><p>Failed / today</p><strong class="value" id="failed">—</strong><p id="failures">—</p></div>
   </div>
-  <section><h2>Portrait print queue</h2><p class="note" id="printer-state">Checking printer connection…</p><div class="scroll"><table><thead><tr><th>Photo ID</th><th>Status</th><th>Original</th><th>Final composition</th></tr></thead><tbody id="portrait-print-jobs"></tbody></table></div></section>
+  <section><h2>Portrait print queue</h2><p class="note" id="printer-state">Checking printer connection…</p><nav class="print-pagination" aria-label="Print queue pages"><button type="button" id="print-first" disabled>First</button><button type="button" id="print-previous" disabled>Previous</button><span role="status" id="print-page-label"></span><button type="button" id="print-next" disabled>Next</button><button type="button" id="print-last" disabled>Last</button></nav><div class="scroll"><table><thead><tr><th>Photo ID</th><th>Status</th><th>Original</th><th>Final composition</th></tr></thead><tbody id="portrait-print-jobs"></tbody></table></div></section>
   <section id="print-queue" hidden><h2>Photo strips</h2><p class="note">Original + chosen treatment + a different treatment. Two matching 2×6 strips per sheet.</p><div class="scroll"><table><thead><tr><th>Original photo</th><th>Second treatment</th><th>Status</th><th>Print proof</th></tr></thead><tbody id="strip-jobs"></tbody></table></div></section>
 
   <section><h2>Service</h2><div class="details"><span class="badge" id="ai">AI: checking…</span><span class="badge" id="uptime">Uptime: —</span><span class="badge" id="interrupted">Interrupted: —</span></div></section>
@@ -80,11 +82,27 @@
     image.src=`/api/print-queue/${encodeURIComponent(job.photoId)}/thumbnail/${kind}`;
     link.append(image);cell.append(link);return cell;
   }
+  let printPage=1, printPages=1, printRowsKey, refreshTimer, refreshSequence=0;
+  const printPageControls={
+    'print-first':()=>1,
+    'print-previous':()=>printPage-1,
+    'print-next':()=>printPage+1,
+    'print-last':()=>printPages,
+  };
+  for(const [id,target] of Object.entries(printPageControls)){
+    document.getElementById(id).addEventListener('click',()=>{
+      printPage=target();
+      void refresh();
+    });
+  }
   async function refresh(){
+    clearTimeout(refreshTimer);
+    const sequence=++refreshSequence;
     try{
-      const response=await fetch('/api/status',{cache:'no-store'});
+      const response=await fetch(`/api/status?printPage=${printPage}`,{cache:'no-store'});
       if(!response.ok)throw new Error('Status unavailable');
       const data=await response.json();
+      if(sequence!==refreshSequence)return;
       updateCount(data);
       analytics=data.analytics;renderAnalytics();
       set('processing',data.processing.length);set('active',data.processing.length?'Generating portraits':'Ready for the next portrait');
@@ -92,22 +110,34 @@
       set('day',`Activity for ${data.today} · ${data.timezone}`);
       const printer=data.printer||{};
       set('printer-state',printer.enabled?(printer.connected?`${printer.printer||'Printer'} · ${printer.dryRun?'Dry run':printer.printing?'Printing':'Connected'} · ${printer.queued??0} queued. ${printer.message}`:printer.message):'Automatic printing is disabled.');
-      const portraitRows=(printer.recent||[]).map(job=>{
-        const row=document.createElement('tr');
-        const labels={'submitting':'Sending to printer','print-queued':'Queued','printing':'Printing','printed':'Printed','print-held':'Held','print-stopped':'Stopped','print-cancelled':'Cancelled','print-failed':'Print failed','print-interrupted':'Interrupted','dry-run':'Dry run'};
-        for(const value of [job.photoId,labels[job.status]||job.status]){const cell=document.createElement('td');cell.textContent=value;row.append(cell);}
-        if(job.error){
-          const message=document.createElement('p');message.className='note';message.textContent=job.error;
-          row.lastElementChild.append(message);
-        }
-        row.append(
-          printThumbnail(job,'source','Open original portrait',`/photos/${encodeURIComponent(job.photoId)}-source.jpg`),
-          printThumbnail(job,'composition','Open final composition',job.proofUrl),
-        );
-        return row;
-      });
-      if(!portraitRows.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=4;cell.textContent='New finished portraits will appear here.';row.append(cell);portraitRows.push(row);}
-      document.getElementById('portrait-print-jobs').replaceChildren(...portraitRows);
+      const pagination=printer.pagination;
+      printPage=pagination?.page??1;
+      printPages=pagination?.pages??1;
+      set('print-page-label',pagination?.total?`Page ${printPage} of ${printPages} · ${pagination.total} print jobs`:'');
+      for(const [id,target] of Object.entries(printPageControls)){
+        const page=target();
+        document.getElementById(id).disabled=page<1||page>printPages||page===printPage;
+      }
+      const rowsKey=JSON.stringify(printer.recent||[]);
+      if(rowsKey!==printRowsKey){
+        const portraitRows=(printer.recent||[]).map(job=>{
+          const row=document.createElement('tr');
+          const labels={'submitting':'Sending to printer','print-queued':'Queued','printing':'Printing','printed':'Printed','print-held':'Held','print-stopped':'Stopped','print-cancelled':'Cancelled','print-failed':'Print failed','print-interrupted':'Interrupted','dry-run':'Dry run'};
+          for(const value of [job.photoId,labels[job.status]||job.status]){const cell=document.createElement('td');cell.textContent=value;row.append(cell);}
+          if(job.error){
+            const message=document.createElement('p');message.className='note';message.textContent=job.error;
+            row.lastElementChild.append(message);
+          }
+          row.append(
+            printThumbnail(job,'source','Open original portrait',`/photos/${encodeURIComponent(job.photoId)}-source.jpg`),
+            printThumbnail(job,'composition','Open final composition',job.proofUrl),
+          );
+          return row;
+        });
+        if(!portraitRows.length){const row=document.createElement('tr'),cell=document.createElement('td');cell.colSpan=4;cell.textContent='New finished portraits will appear here.';row.append(cell);portraitRows.push(row);}
+        document.getElementById('portrait-print-jobs').replaceChildren(...portraitRows);
+        printRowsKey=rowsKey;
+      }
       document.getElementById('print-queue').hidden=!data.strips?.recent?.length;
       const stripRows=(data.strips?.recent||[]).map(job=>{
         const row=document.createElement('tr');
@@ -138,8 +168,14 @@
       document.getElementById('jobs').replaceChildren(...rows);
       document.getElementById('connection').dataset.stale='false';
       set('connection',`● Live · updated ${new Date(data.updatedAt).toLocaleTimeString()}`);
-    }catch{document.getElementById('connection').dataset.stale='true';set('connection','Connection lost · showing last known values');}
-    finally{setTimeout(refresh,3000);}
+    }catch{
+      if(sequence===refreshSequence){
+        document.getElementById('connection').dataset.stale='true';
+        set('connection','Connection lost · showing last known values');
+      }
+    }finally{
+      if(sequence===refreshSequence)refreshTimer=setTimeout(refresh,3000);
+    }
   }
   refresh();
 </script>

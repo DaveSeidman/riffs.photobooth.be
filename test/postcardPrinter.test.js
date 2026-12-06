@@ -87,3 +87,27 @@ test('printer failure is recorded without retrying or throwing into the portrait
   const restarted=createPostcardPrinter({directory:dir,settings:{autoSubmit:true,serverUrl:'http://print.test/print'},uploadPrint:()=>assert.fail('Ambiguous submissions must not reprint')});
   assert.equal(restarted.enqueue('1796064163024-000000',filename).status,'print-interrupted');
 });
+
+test('status pages through all persisted portrait print jobs',async t=>{
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lunar-print-history-'));
+  t.after(()=>fs.rm(directory,{recursive:true,force:true}));
+  const photos=path.join(directory,'photos');
+  const storage=path.join(photos,'.postcard-print-jobs');
+  await fs.mkdir(storage,{recursive:true});
+  const jobs=Array.from({length:25},(_,index)=>({
+    photoId:`1796521267372-${String(index).padStart(6,'0')}`,
+    createdAt:new Date(Date.UTC(2026,11,5,18,0,index)).toISOString(),
+    status:'printed',
+  }));
+  await Promise.all(jobs.map(job=>fs.writeFile(path.join(storage,`${job.photoId}.json`),JSON.stringify(job))));
+  const app=createApp({config:{...config,print:{autoSubmit:false,prepareStrips:false},directories:{photos,uploads:path.join(directory,'uploads')}}});
+  const readPage=async query=>(await request(app).get('/api/status'+query).expect(200)).body.printer;
+  const first=await readPage('');
+  const second=await readPage('?printPage=2');
+  const last=await readPage('?printPage=99');
+  assert.deepEqual(first.pagination,{page:1,pages:3,total:25,pageSize:12});
+  assert.equal(second.pagination.page,2);
+  assert.equal(last.pagination.page,3);
+  assert.deepEqual([first,second,last].flatMap(page=>page.recent.map(job=>job.photoId)),jobs.map(job=>job.photoId).reverse());
+  assert.equal((await readPage('?printPage=bad')).pagination.page,1);
+});

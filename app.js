@@ -91,7 +91,7 @@ export function createApp(overrides = {}) {
     uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
     generation: generation.policy(),
     strips: strips.snapshot(),
-    printer: postcards.snapshot(),
+    printer: postcards.snapshot(Number(_request.query.printPage ?? 1)),
     });
   });
   app.post("/api/status/completed/reset", (request, response) => {
