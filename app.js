@@ -96,7 +96,6 @@ export function createApp(overrides = {}) {
     status: "ok",
     aiConfigured: Boolean(runtimeConfig.falKey),
     uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
-    operatorEmailConfigured,
     generation: generation.policy(),
     strips: strips.snapshot(),
     printer: postcards.snapshot(Number(_request.query.printPage ?? 1), Number(_request.query.printPageSize)),
