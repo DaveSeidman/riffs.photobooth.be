@@ -53,6 +53,16 @@ test('public takeaway exposes only the finished photo and forwards historical li
   const privateActivity = await request(app).get('/api/reviews/analytics/takeaway')
     .set('Authorization','Bearer test-access').expect(200);
   assert.ok(privateActivity.body.live[id].downloads);
+  const historyPath = '/api/reviews/analytics/history/'+new Date(privateActivity.body.live[id].downloads).toISOString().slice(0,10);
+  await request(app).get(historyPath).expect(401);
+  const archive = await request(app).get(historyPath).set('Authorization','Bearer test-access').expect(200)
+    .buffer(true).parse((response, callback)=>{
+      let body='';
+      response.setEncoding('utf8');
+      response.on('data', chunk=>{body+=chunk;});
+      response.on('end',()=>callback(null,body));
+    });
+  assert.equal(archive.body.trim().split('\n').length,2);
   store.finish(id,'composition_failed');
   assert.equal((await request(app).get(`/api/takeaways/${id}`).expect(503)).body.code,'portrait_failed');
   await request(app).get('/api/takeaways/1796064163022-000000').expect(404);

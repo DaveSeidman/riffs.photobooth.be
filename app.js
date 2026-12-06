@@ -128,7 +128,7 @@ export function createApp(overrides = {}) {
   app.get("/api/reviews/analytics/history/:day", (req, res) => {
     const filename = analytics.historyPath(req.params.day);
     if (!filename) return res.sendStatus(404);
-    res.download(filename, `booth-events-${req.params.day}.jsonl`);
+    res.download(filename, `booth-events-${req.params.day}.jsonl`, {dotfiles:"allow"});
   });
   app.get("/api/reviews/analytics/takeaway", (_req, res) => res.json(analytics.portraitActivity()));
 
