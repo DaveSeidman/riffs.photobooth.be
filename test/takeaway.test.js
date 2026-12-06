@@ -41,6 +41,18 @@ test('public takeaway exposes only the finished photo and forwards historical li
   await request(app).get(`/api/reviews/${id}/assets/input`).expect(401);
   const preview=await request(app).get('/api/reviews/preview/blush').set('Authorization','Bearer test-access').expect(200);
   assert.equal(preview.body.shareUrl,`https://photobooth.lightboxlive.io/riiffs/#/takeaway/${id}`);
+  const downloadEvents = [1, 2].map(number => ({
+    id: `takeaway-download-${number}`, name: 'download_started', site: 'takeaway', environment: 'live', photoId: id,
+  }));
+  await request(app).post('/api/analytics').set('Origin','https://photobooth.lightboxlive.io')
+    .set('Content-Type','text/plain').send(JSON.stringify({events:downloadEvents})).expect(204);
+  const publicStatus = await request(app).get('/api/status').expect(200);
+  assert.equal(publicStatus.body.analytics.unique.live.downloads,1);
+  assert.equal(JSON.stringify(publicStatus.body.analytics).includes(id),false);
+  await request(app).get('/api/reviews/analytics/takeaway').expect(401);
+  const privateActivity = await request(app).get('/api/reviews/analytics/takeaway')
+    .set('Authorization','Bearer test-access').expect(200);
+  assert.ok(privateActivity.body.live[id].downloads);
   store.finish(id,'composition_failed');
   assert.equal((await request(app).get(`/api/takeaways/${id}`).expect(503)).body.code,'portrait_failed');
   await request(app).get('/api/takeaways/1796064163022-000000').expect(404);

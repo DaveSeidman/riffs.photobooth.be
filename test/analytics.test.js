@@ -23,3 +23,20 @@ test('analytics rejects malformed batches atomically and discards unapproved met
   store.record([{...event('event-0003'),photo:'secret-image',url:'photo-id',durationMs:-50,style:'lunar-pulse',mode:'local'}]);
   const clean=store.snapshot().recent[0];assert.equal(clean.photo,undefined);assert.equal(clean.url,undefined);assert.equal(clean.durationMs,0);assert.equal(clean.style,'lunar-pulse');assert.equal(clean.mode,'local');
 });
+
+test('portrait actions count once per photo and stay private in the public snapshot', t => {
+  const directory = fixture(t);
+  const photoId = '1796521267372-353f36';
+  const store = createAnalyticsStore(directory);
+  const download = (id, environment = 'live') => ({...event(id, environment), name: 'download_started', photoId});
+  store.record([download('event-0001'), download('event-0002'), download('event-0003', 'test')]);
+  const restored = createAnalyticsStore(directory);
+  restored.record([download('event-0001'), {...download('event-0004'), photoId: '1796521267373-353f36'}], () => false);
+  const snapshot = restored.snapshot();
+  assert.equal(snapshot.counts.live.download_started, 3);
+  assert.equal(snapshot.unique.live.downloads, 1);
+  assert.equal(snapshot.unique.test.downloads, 1);
+  assert.equal(JSON.stringify(snapshot).includes(photoId), false);
+  assert.ok(restored.portraitActivity().live[photoId].downloads);
+  assert.equal(Object.keys(restored.portraitActivity().live).length, 1);
+});

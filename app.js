@@ -105,7 +105,7 @@ export function createApp(overrides = {}) {
     let events;
     try { events = typeof request.body === "string" ? JSON.parse(request.body).events : request.body?.events; }
     catch { return response.status(400).json({ message: "Invalid analytics events." }); }
-    if (!analytics.record(events)) return response.status(400).json({ message: "Invalid analytics events." });
+    if (!analytics.record(events, id => Boolean(reviews.get(id)) || takeawayAsset(id).status === 200)) return response.status(400).json({ message: "Invalid analytics events." });
     response.status(204).end();
   });
   app.get("/health", (_request, response) => response.json({ status: "ok" }));
@@ -117,6 +117,8 @@ export function createApp(overrides = {}) {
     riiffsStyles: publicRiiffsStyles(),
   }));
   app.get("/modes", (_request, response) => response.json({ modes: publicModes() }));
+
+  app.get("/api/reviews/analytics/takeaway", (_req, res) => res.json(analytics.portraitActivity()));
 
   const validPhotoId = (request, response, next) => {
     if (!/^\d{13}-[a-f0-9]{6}$/.test(request.params.photoId)) return response.status(400).json({ message: "Invalid photo ID." });
@@ -163,7 +165,7 @@ export function createApp(overrides = {}) {
     }
     const asset=takeawayAsset(id);
     if(asset.status!==200)return res.status(asset.status).type("text").send(asset.message);
-    res.type("html").send(takeawayPage.replaceAll("__ASSET__",asset.photo).replace("__FILENAME__",asset.filename));
+    res.type("html").send(takeawayPage.replaceAll("__ASSET__",asset.photo).replace("__FILENAME__",asset.filename).replace("__PHOTO_ID__",id));
   });
   app.get("/photos/:photoId/strip", validPhotoId, async (request, response) => {
     await strips.refreshPrintStatuses();

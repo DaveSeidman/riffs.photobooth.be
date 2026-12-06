@@ -49,21 +49,22 @@
     }catch(error){set('reset-error',error.message);}
     finally{button.disabled=false;}
   });
-  const eventLabels={booth_view:'Booth page opens',booth_start:'Booth starts',photo_captured:'Photos captured',photo_retake:'Retakes',photo_approved:'Photos approved',generation_start:'Generations requested',generation_complete:'Generations completed',generation_complete_ai:'AI portraits completed',generation_complete_local:'Local fallback portraits completed',generation_error:'Generation requests failed',takeaway_view:'Phone page opens',portrait_loaded:'Phone portraits loaded',share_start:'Save / share taps',share_complete:'Native shares completed',download_started:'Downloads started',share_cancelled:'Shares cancelled',share_error:'Share errors'};
+  const eventLabels={booth_view:'Booth page opens',booth_start:'Booth starts',photo_captured:'Photos captured',photo_retake:'Retakes',photo_approved:'Photos approved',generation_start:'Generations requested',generation_complete:'Generations completed',generation_complete_ai:'AI portraits completed',generation_complete_local:'Local fallback portraits completed',generation_error:'Generation requests failed',takeaway_view:'Phone page opens',portrait_loaded:'Phone portraits loaded',share_start:'Save / share taps',share_complete:'Native shares completed',download_started:'Download taps',link_copied:'Photo links copied',share_cancelled:'Shares cancelled',share_error:'Share errors'};
+  const uniqueLabels={views:'Unique portraits opened',loads:'Unique portraits loaded',downloads:'Unique portraits with a download tap',shares:'Unique portraits shared',linkCopies:'Unique portrait links copied'};
   let analytics;
   function renderAnalytics(){
     if(!analytics)return;
     const environment=document.getElementById('analytics-environment').value;
     set('analytics-since',new Date(analytics.since).toLocaleString());
     const tableRows=(values)=>values.map(values=>{const row=document.createElement('tr');for(const value of values){const cell=document.createElement('td');cell.textContent=value;row.append(cell);}return row;});
-    document.getElementById('analytics-counts').replaceChildren(...tableRows(Object.entries(eventLabels).map(([key,label])=>[label,analytics.counts[environment]?.[key]||0])));
+    document.getElementById('analytics-counts').replaceChildren(...tableRows([...Object.entries(uniqueLabels).map(([key,label])=>[label,analytics.unique?.[environment]?.[key]||0]),...Object.entries(eventLabels).map(([key,label])=>[label,analytics.counts[environment]?.[key]||0])]));
     document.getElementById('analytics-recent').replaceChildren(...tableRows(analytics.recent.filter(event=>event.environment===environment).slice(0,12).map(event=>[new Date(event.at).toLocaleTimeString(),event.site,eventLabels[event.name]||event.name,[event.style,event.mode,event.durationMs!=null?`${(event.durationMs/1000).toFixed(1)}s`:''].filter(Boolean).join(' · ')||'—'])));
   }
   document.getElementById('analytics-environment').addEventListener('change',renderAnalytics);
   document.getElementById('analytics-export').addEventListener('click',()=>{
     if(!analytics)return;
     const environment=document.getElementById('analytics-environment').value;
-    const csv=['event,count,traffic,since',...Object.keys(eventLabels).map(key=>`${key},${analytics.counts[environment]?.[key]||0},${environment},${analytics.since}`)].join('\n');
+    const csv=['event,count,traffic,since',...Object.keys(uniqueLabels).map(key=>`unique_${key},${analytics.unique?.[environment]?.[key]||0},${environment},${analytics.since}`),...Object.keys(eventLabels).map(key=>`${key},${analytics.counts[environment]?.[key]||0},${environment},${analytics.since}`)].join('\n');
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));const link=document.createElement('a');link.href=url;link.download=`photobooth-analytics-${environment}.csv`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
   function printThumbnail(job,kind,label,url){
