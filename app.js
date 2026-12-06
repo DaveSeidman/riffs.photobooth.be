@@ -83,8 +83,15 @@ export function createApp(overrides = {}) {
   app.get("/status", statusPage);
   app.get("/api/status", async (_request, response) => {
     await Promise.all([strips.refreshPrintStatuses(),postcards.refresh()]);
+    const snapshot = activity.snapshot(Number(_request.query.activityPage ?? 1));
     response.set("Cache-Control", "no-store").json({
-    ...activity.snapshot(),
+    ...snapshot,
+    recent: snapshot.recent.map(job => {
+      const review = reviews.get(job.id);
+      const status = review?.status === "composition_failed" ? "composition_failed"
+        : review?.compositionPending && job.status === "completed" ? "composing" : job.status;
+      return {...job, status, printStatus:postcards.get(job.id)?.status};
+    }),
     analytics: analytics.snapshot(),
     status: "ok",
     aiConfigured: Boolean(runtimeConfig.falKey),
@@ -118,6 +125,11 @@ export function createApp(overrides = {}) {
   }));
   app.get("/modes", (_request, response) => response.json({ modes: publicModes() }));
 
+  app.get("/api/reviews/analytics/history/:day", (req, res) => {
+    const filename = analytics.historyPath(req.params.day);
+    if (!filename) return res.sendStatus(404);
+    res.download(filename, `booth-events-${req.params.day}.jsonl`);
+  });
   app.get("/api/reviews/analytics/takeaway", (_req, res) => res.json(analytics.portraitActivity()));
 
   const validPhotoId = (request, response, next) => {

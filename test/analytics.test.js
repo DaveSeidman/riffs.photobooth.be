@@ -39,4 +39,10 @@ test('portrait actions count once per photo and stay private in the public snaps
   assert.equal(JSON.stringify(snapshot).includes(photoId), false);
   assert.ok(restored.portraitActivity().live[photoId].downloads);
   assert.equal(Object.keys(restored.portraitActivity().live).length, 1);
+  const historyFile = restored.historyPath(new Date().toISOString().slice(0,10));
+  const history = fs.readFileSync(historyFile,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+  assert.deepEqual(history.map(row=>row.id),['event-0001','event-0002','event-0003','event-0004']);
+  assert.equal(history[0].photoId,photoId);
+  assert.equal(history[3].photoId,undefined);
+  assert.equal(restored.historyPath('../outside'),null);
 });

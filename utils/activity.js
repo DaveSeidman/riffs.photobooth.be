@@ -44,19 +44,25 @@ export function createActivityStore(photoDirectory, { timezone = "America/New_Yo
       counter = next;
       return this.snapshot();
     },
-    snapshot() {
+    snapshot(requestedPage = 1) {
       const current = now();
       const today = day.format(current);
       const all = [...jobs.values()];
       const count = (status, daily = false) => all.filter((job) => job.status === status && (!daily || day.format(new Date(job.finishedAt)) === today)).length;
+      const ordered = [...all].sort((a, b) => (b.startedAt || b.finishedAt).localeCompare(a.startedAt || a.finishedAt) || b.id.localeCompare(a.id));
+      const pageSize = 12;
+      const pages = Math.max(1, Math.ceil(ordered.length / pageSize));
+      const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(requestedPage, pages)) : 1;
+      const offset = (page - 1) * pageSize;
       return {
+        activityPagination: { page, pages, pageSize, total: ordered.length },
         updatedAt: current.toISOString(), timezone, today,
         completedResetAt: counter.resetAt,
         completed: { total: Math.max(0, count("completed") - counter.completedOffset), today: count("completed", true) },
         failed: { total: count("failed"), today: count("failed", true) },
         interrupted: count("interrupted"),
         processing: all.filter((job) => job.status === "processing"),
-        recent: all.sort((a, b) => (b.startedAt || b.finishedAt).localeCompare(a.startedAt || a.finishedAt)).slice(0, 12),
+        recent: ordered.slice(offset, offset + pageSize),
       };
     },
   };

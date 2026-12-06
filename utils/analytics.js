@@ -12,6 +12,7 @@ const portraitEvents = {
 
 export function createAnalyticsStore(directory) {
   const file = path.join(directory, '.analytics.json');
+  const history = path.join(directory, '.analytics-history');
   let state = { since: new Date().toISOString(), counts: { live: {}, test: {} }, recent: [], seen: [] };
   if (fs.existsSync(file)) state = JSON.parse(fs.readFileSync(file, 'utf8'));
   state.portraits ??= { live: {}, test: {} };
@@ -20,10 +21,12 @@ export function createAnalyticsStore(directory) {
       if (!Array.isArray(events) || events.length > 30 || events.some(event => !event || !ANALYTICS_EVENTS.has(event.name) || typeof event.id !== "string" || !/^[a-zA-Z0-9-]{8,80}$/.test(event.id) || !['live','test'].includes(event.environment) || !['booth','takeaway'].includes(event.site))) return false;
       const next = structuredClone(state);
       const seen = new Set(next.seen);
+      const archived = [];
+      const receivedAt = new Date().toISOString();
       for (const event of events) {
         if (seen.has(event.id)) continue;
         seen.add(event.id);
-        const clean = { name: event.name, site: event.site, environment: event.environment, at: new Date().toISOString() };
+        const clean = { name: event.name, site: event.site, environment: event.environment, at: receivedAt };
         if (['lunar-pulse','lunar-blush','custom'].includes(event.style)) clean.style = event.style;
         if (['ai','local'].includes(event.mode)) clean.mode = event.mode;
         if (Number.isFinite(event.durationMs)) clean.durationMs = Math.min(600000, Math.max(0, Math.round(event.durationMs)));
@@ -38,13 +41,16 @@ export function createAnalyticsStore(directory) {
           const portraits = next.portraits[event.environment];
           const portrait = portraits[event.photoId] ??= {};
           portrait[field] ??= clean.at;
-        }
+          archived.push({...clean, id:event.id, photoId:event.photoId});
+        } else archived.push({...clean, id:event.id});
         next.recent.unshift(clean);
       }
       if (seen.size === state.seen.length) return true;
       next.recent = next.recent.slice(0, 40);
       next.seen = [...seen].slice(-10000);
+      fs.mkdirSync(history, {recursive:true});
       fs.writeFileSync(`${file}.tmp`, JSON.stringify(next));
+      fs.appendFileSync(path.join(history,`${receivedAt.slice(0,10)}.jsonl`), archived.map(row=>JSON.stringify(row)+'\n').join(''));
       fs.renameSync(`${file}.tmp`, file);
       state = next;
       return true;
@@ -55,6 +61,11 @@ export function createAnalyticsStore(directory) {
         return [environment, Object.fromEntries(Object.values(portraitEvents).map(field => [field, rows.filter(row => row[field]).length]))];
       }));
       return { since: state.since, counts: state.counts, recent: state.recent, unique };
+    },
+    historyPath(day) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+      const filename = path.join(history, `${day}.jsonl`);
+      return fs.existsSync(filename) ? filename : null;
     },
     portraitActivity() { return state.portraits; },
   };

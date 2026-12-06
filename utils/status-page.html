@@ -15,18 +15,18 @@
 </style>
 <main>
   <div style="position:fixed;top:8px;right:8px;z-index:100;padding:6px 9px;background:#000;color:#fff;font:10px/1.3 monospace;pointer-events:none">D01 / BACKEND STATUS</div>
-  <header><div><div class="eyebrow">Lunar / Photobooth operations</div><h1>Photobooth status</h1><div class="note" id="day">Loading activity…</div></div><p id="connection" role="status" aria-live="polite">Connecting…</p></header>
+  <header><div><div class="eyebrow">Lunar / Photobooth operations</div><h1>Photobooth operations</h1><div class="note" id="day">Loading activity…</div></div><p id="connection" role="status" aria-live="polite">Connecting…</p></header>
 
   <div class="grid">
     <div class="card"><p>Photos completed</p><strong class="value" id="total">—</strong><p id="count-note">All-time total</p><button type="button" id="reset-total">Reset completed total</button><p id="reset-error" role="alert"></p></div>
     <div class="card"><p>Processing right now</p><strong class="value" id="processing">—</strong><p id="active">Waiting for status</p></div>
     <div class="card"><p>Failed / today</p><strong class="value" id="failed">—</strong><p id="failures">—</p></div>
   </div>
+  <section><h2>Portrait history</h2><p class="note">Live generation and print outcomes, including earlier saved portraits.</p><nav class="print-pagination" aria-label="Portrait history pages"><button type="button" id="activity-first" disabled>First</button><button type="button" id="activity-previous" disabled>Previous</button><span role="status" id="activity-page-label"></span><button type="button" id="activity-next" disabled>Next</button><button type="button" id="activity-last" disabled>Last</button></nav><div class="scroll"><table><thead><tr><th>Photo ID</th><th>Treatment</th><th>Generation</th><th>Print</th><th>Started / completed</th><th>Elapsed</th></tr></thead><tbody id="jobs"></tbody></table></div></section>
   <section><h2>Portrait print queue</h2><p class="note" id="printer-state">Checking printer connection…</p><nav class="print-pagination" aria-label="Print queue pages"><button type="button" id="print-first" disabled>First</button><button type="button" id="print-previous" disabled>Previous</button><span role="status" id="print-page-label"></span><button type="button" id="print-next" disabled>Next</button><button type="button" id="print-last" disabled>Last</button></nav><div class="scroll"><table><thead><tr><th>Photo ID</th><th>Status</th><th>Original</th><th>Final composition</th></tr></thead><tbody id="portrait-print-jobs"></tbody></table></div></section>
   <section id="print-queue" hidden><h2>Photo strips</h2><p class="note">Original + chosen treatment + a different treatment. Two matching 2×6 strips per sheet.</p><div class="scroll"><table><thead><tr><th>Original photo</th><th>Second treatment</th><th>Status</th><th>Print proof</th></tr></thead><tbody id="strip-jobs"></tbody></table></div></section>
 
   <section><h2>Service</h2><div class="details"><span class="badge" id="ai">AI: checking…</span><span class="badge" id="uptime">Uptime: —</span><span class="badge" id="interrupted">Interrupted: —</span></div></section>
-  <section><h2>Recent activity</h2><div class="scroll"><table><thead><tr><th>Photo ID</th><th>Treatment</th><th>Status</th><th>Started / completed</th></tr></thead><tbody id="jobs"></tbody></table></div><p class="note">Earlier portraits are imported from saved outputs. Historical failures were not tracked before this dashboard.</p></section>
   <section><h2>Live analytics</h2><p class="note">Event counts since <span id="analytics-since">—</span>. One shared tablet serves many guests; starts and phone visits are more useful than unique browser counts. Local testing is counted separately.</p>
     <label>Traffic <select id="analytics-environment"><option value="live">Production</option><option value="test">Local / test</option></select></label>
     <button id="analytics-export" type="button">Download counts CSV</button>
@@ -82,6 +82,7 @@
     image.src=`/api/print-queue/${encodeURIComponent(job.photoId)}/thumbnail/${kind}`;
     link.append(image);cell.append(link);return cell;
   }
+  let activityPage=1, activityPages=1;
   let printPage=1, printPages=1, printRowsKey, refreshTimer, refreshSequence=0;
   const printPageControls={
     'print-first':()=>1,
@@ -95,11 +96,23 @@
       void refresh();
     });
   }
+  const activityControls={
+    'activity-first':()=>1,
+    'activity-previous':()=>activityPage-1,
+    'activity-next':()=>activityPage+1,
+    'activity-last':()=>activityPages,
+  };
+  for(const [id,target] of Object.entries(activityControls)){
+    document.getElementById(id).addEventListener('click',()=>{
+      activityPage=target();
+      void refresh();
+    });
+  }
   async function refresh(){
     clearTimeout(refreshTimer);
     const sequence=++refreshSequence;
     try{
-      const response=await fetch(`/api/status?printPage=${printPage}`,{cache:'no-store'});
+      const response=await fetch(`/api/status?printPage=${printPage}&activityPage=${activityPage}`,{cache:'no-store'});
       if(!response.ok)throw new Error('Status unavailable');
       const data=await response.json();
       if(sequence!==refreshSequence)return;
@@ -156,15 +169,24 @@
       set('ai',data.aiConfigured?(data.generation?.localFallbackEnabled?'AI + classic fallback ready':'AI generation configured'):(data.generation?.localFallbackEnabled?'Classic photo mode ready':'AI generation not configured'));
       set('uptime',`Uptime: ${Math.floor(data.uptimeSeconds/3600)}h ${Math.floor(data.uptimeSeconds/60)%60}m`);
       set('interrupted',`Interrupted by restart: ${data.interrupted}`);
+      const history=data.activityPagination;
+      activityPage=history?.page??1;activityPages=history?.pages??1;
+      set('activity-page-label',history?.total?`Page ${activityPage} of ${activityPages} · ${history.total} portraits`:'');
+      for(const [id,target] of Object.entries(activityControls)){
+        const page=target();
+        document.getElementById(id).disabled=page<1||page>activityPages||page===activityPage;
+      }
       const rows=data.recent.map(job=>{
         const row=document.createElement('tr');
         const when=new Date(job.startedAt||job.finishedAt).toLocaleString(undefined,{timeZone:data.timezone});
-        for(const value of [job.id,job.style||(job.imported?'Earlier portrait':'—'),job.status,when]){
+        const elapsed=job.startedAt&&job.finishedAt?(new Date(job.finishedAt)-new Date(job.startedAt))/1000:null;
+        const generation=job.generationMode?`${job.status} · ${job.generationMode.toUpperCase()}`:job.status;
+        for(const value of [job.id,job.style||(job.imported?'Earlier portrait':'—'),generation,job.printStatus||'—',when,elapsed===null?'—':`${elapsed.toFixed(1)} s`]){
           const cell=document.createElement('td');cell.textContent=value;row.append(cell);
         }
         return row;
       });
-      if(!rows.length){const row=document.createElement('tr');const cell=document.createElement('td');cell.colSpan=4;cell.textContent='No portraits yet.';row.append(cell);rows.push(row);}
+      if(!rows.length){const row=document.createElement('tr');const cell=document.createElement('td');cell.colSpan=6;cell.textContent='No portraits yet.';row.append(cell);rows.push(row);}
       document.getElementById('jobs').replaceChildren(...rows);
       document.getElementById('connection').dataset.stale='false';
       set('connection',`● Live · updated ${new Date(data.updatedAt).toLocaleTimeString()}`);
