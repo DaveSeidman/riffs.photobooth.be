@@ -64,6 +64,16 @@ test('review preserves the actual model input and prompt and restricts read/writ
   const reopened=createReviewStore(runtime.directories.photos);assert.equal(reopened.get(id).rating.notes,'Jaw changed.');assert.equal(reopened.get(id).prompt,calls[0].prompt);
   await request(app).put(`/api/reviews/${id}/verdict`).send({verdict:'approved'}).expect(401);
   await request(app).put(`/api/reviews/${id}/verdict`).set('Authorization','Bearer test-access').send({verdict:'maybe'}).expect(400);
+  const feedback={submissionId:'7d26c02d-16d5-4f62-92f0-cec191b92d60',issues:['people-added','people-missing'],notes:'Extra person on the right.'};
+  await request(app).post(`/api/reviews/${id}/feedback`).send(feedback).expect(401);
+  const feedbackRoute=()=>request(app).post(`/api/reviews/${id}/feedback`).set('Authorization','Bearer test-access');
+  await feedbackRoute().send({...feedback,issues:['other'],notes:''}).expect(400);
+  await feedbackRoute().send(feedback).expect(200);
+  await feedbackRoute().send(feedback).expect(200);
+  await feedbackRoute().send({...feedback,submissionId:'8d26c02d-16d5-4f62-92f0-cec191b92d60',issues:['visual-artifact'],notes:''}).expect(200);
+  assert.equal(reopened.get(id).feedback.length,2);
+  assert.deepEqual(reopened.get(id).feedback[0].issues,feedback.issues);
+  assert.equal(reopened.get(id).rating.notes,'Jaw changed.');
   const approve=await request(app).put(`/api/reviews/${id}/verdict`).set('Authorization','Bearer test-access').send({verdict:'approved'}).expect(200);
   assert.equal(approve.body.verdict,'approved');
   assert.equal(approve.body.rating.notes,'Jaw changed.');

@@ -3,6 +3,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { takeawayShareUrl } from './photoShareUrl.js';
+const feedbackIssues = new Set(['people-added','people-missing','likeness-changed','visual-artifact','other']);
+
 export const validPhotoId=id=>/^\d{13}-[a-f0-9]{6}$/.test(id);
 export function createReviewStore(photos) {
   const directory=path.join(path.dirname(photos),'reviews');fs.mkdirSync(directory,{recursive:true});
@@ -36,6 +38,20 @@ export function createReviewStore(photos) {
       if(!rating || typeof rating!=='object') throw Object.assign(new Error('Invalid review rating.'),{status:400});
       if(!['','clearly-me','mostly-me','not-me'].includes(rating.likeness??'') || !['','correct','minor-issues','wrong'].includes(rating.bottle??'') || !Number.isInteger(rating.quality) || rating.quality<0 || rating.quality>5 || typeof rating.notes!=='string' || rating.notes.length>4000 || !Array.isArray(rating.issues) || rating.issues.some(x=>!['face-shape','eyes','nose','lips','age','skin','hair','missing-person'].includes(x))) throw Object.assign(new Error('Invalid review rating.'),{status:400});
       return write({...record,rating:{likeness:rating.likeness||'',bottle:rating.bottle||'',quality:rating.quality,notes:rating.notes,issues:[...new Set(rating.issues)],updatedAt:new Date().toISOString()}});
+    },
+    addFeedback(id, submission) {
+      const record=get(id);
+      if(!record)return null;
+      const {submissionId,issues,notes}=submission??{};
+      if(typeof submissionId!=='string' || !/^[a-f0-9-]{36}$/.test(submissionId) ||
+        !Array.isArray(issues) || issues.length>feedbackIssues.size || issues.some(issue=>!feedbackIssues.has(issue)) ||
+        typeof notes!=='string' || notes.length>1000 || (!issues.length&&!notes.trim()) ||
+        (issues.includes('other')&&!notes.trim())) {
+        throw Object.assign(new Error('Choose an issue or add a short note. Describe anything marked Other.'),{status:400});
+      }
+      const feedback=record.feedback??[];
+      if(feedback.some(item=>item.submissionId===submissionId))return record;
+      return write({...record,feedback:[...feedback,{submissionId,issues:[...new Set(issues)],notes:notes.trim(),receivedAt:new Date().toISOString()}]});
     },
     verdict(id,value) {
       if (!['','approved','rejected'].includes(value)) throw Object.assign(new Error('Choose approved or rejected.'),{status:400});
@@ -88,6 +104,13 @@ export function mountReviews(app,store,token,publicOrigin,publicTakeawayUrl) {
       } catch(error) {return next(error);}
     }
     res.sendFile(path.resolve(asset));
+  });
+  app.post('/api/reviews/:id/feedback',(req,res,next)=>{
+    try {
+      const record=store.addFeedback(req.params.id,req.body);
+      if(!record)return res.status(404).json({message:'Generation not found.'});
+      res.json(record);
+    } catch(error) {next(error);}
   });
   app.put('/api/reviews/:id/verdict',(req,res,next)=>{
     try {const record=store.verdict(req.params.id,req.body?.verdict);if(!record)return res.status(404).json({message:'Generation not found.'});res.json(record);}
