@@ -176,7 +176,9 @@ export function createApp(overrides = {}) {
       return res.redirect(302,takeawayShareUrl(req,id,runtimeConfig.publicPhotoOrigin,runtimeConfig.publicTakeawayUrl));
     }
     const asset=takeawayAsset(id);
-    if(asset.status!==200)return res.status(asset.status).type("text").send(asset.message);
+    if(asset.status!==200)return res.status(asset.status).type("text").send(
+      asset.code==="portrait_pending" ? "Check back in a moment for your portrait." : "Scan the QR code on the booth to open your portrait."
+    );
     res.type("html").send(takeawayPage.replaceAll("__ASSET__",asset.photo).replace("__FILENAME__",asset.filename).replace("__PHOTO_ID__",id));
   });
   app.get("/photos/:photoId/strip", validPhotoId, async (request, response) => {
