@@ -44,13 +44,13 @@ export function createActivityStore(photoDirectory, { timezone = "America/New_Yo
       counter = next;
       return this.snapshot();
     },
-    snapshot(requestedPage = 1) {
+    snapshot(requestedPage = 1, requestedPageSize = 12) {
       const current = now();
       const today = day.format(current);
       const all = [...jobs.values()];
       const count = (status, daily = false) => all.filter((job) => job.status === status && (!daily || day.format(new Date(job.finishedAt)) === today)).length;
       const ordered = [...all].sort((a, b) => (b.startedAt || b.finishedAt).localeCompare(a.startedAt || a.finishedAt) || b.id.localeCompare(a.id));
-      const pageSize = 12;
+      const pageSize = [20, 40, 80].includes(requestedPageSize) ? requestedPageSize : 12;
       const pages = Math.max(1, Math.ceil(ordered.length / pageSize));
       const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(requestedPage, pages)) : 1;
       const offset = (page - 1) * pageSize;

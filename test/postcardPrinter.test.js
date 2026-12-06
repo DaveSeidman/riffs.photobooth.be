@@ -110,4 +110,8 @@ test('status pages through all persisted portrait print jobs',async t=>{
   assert.equal(last.pagination.page,3);
   assert.deepEqual([first,second,last].flatMap(page=>page.recent.map(job=>job.photoId)),jobs.map(job=>job.photoId).reverse());
   assert.equal((await readPage('?printPage=bad')).pagination.page,1);
+  const expanded=await readPage('?printPageSize=40');
+  assert.equal(expanded.pagination.pageSize,40);
+  assert.equal(expanded.recent.length,25);
+  assert.equal((await readPage('?printPageSize=9999')).pagination.pageSize,12);
 });

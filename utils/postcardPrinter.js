@@ -70,8 +70,8 @@ export function createPostcardPrinter({directory,settings={},uploadPrint=sendToP
     get:photoId=>jobs.get(photoId),
     proofPath:photoId=>jobs.has(photoId)?path.join(storage,`${photoId}.jpg`):null,
     whenIdle:()=>Promise.all([...tasks.values()]),
-    snapshot(requestedPage=1){
-      const pageSize=12;
+    snapshot(requestedPage=1,requestedPageSize=12){
+      const pageSize=[20,40,80].includes(requestedPageSize)?requestedPageSize:12;
       const sorted=[...jobs.values()].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.photoId.localeCompare(a.photoId));
       const total=sorted.length;
       const pages=Math.max(1,Math.ceil(total/pageSize));

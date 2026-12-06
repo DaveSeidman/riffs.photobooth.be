@@ -83,7 +83,7 @@ export function createApp(overrides = {}) {
   app.get("/status", statusPage);
   app.get("/api/status", async (_request, response) => {
     await Promise.all([strips.refreshPrintStatuses(),postcards.refresh()]);
-    const snapshot = activity.snapshot(Number(_request.query.activityPage ?? 1));
+    const snapshot = activity.snapshot(Number(_request.query.activityPage ?? 1), Number(_request.query.activityPageSize));
     response.set("Cache-Control", "no-store").json({
     ...snapshot,
     recent: snapshot.recent.map(job => {
@@ -96,9 +96,10 @@ export function createApp(overrides = {}) {
     status: "ok",
     aiConfigured: Boolean(runtimeConfig.falKey),
     uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
+    operatorEmailConfigured,
     generation: generation.policy(),
     strips: strips.snapshot(),
-    printer: postcards.snapshot(Number(_request.query.printPage ?? 1)),
+    printer: postcards.snapshot(Number(_request.query.printPage ?? 1), Number(_request.query.printPageSize)),
     });
   });
   app.post("/api/status/completed/reset", (request, response) => {
